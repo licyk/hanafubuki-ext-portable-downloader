@@ -40,7 +40,7 @@ as an instance you can open right away.
 
 ## Requirements
 
-Hanafubuki **0.3.34 or later, before 0.4** (`engines.hanafubuki`), with:
+Hanafubuki **0.4.16 or later, before 0.5** (`engines.hanafubuki`), with:
 
 - Python backends that import `sd_webui_all_in_one` (`[backend] sdWebuiAllInOne`);
 - the `registerInstances` permission and the `instances.scan` host method;
@@ -49,12 +49,12 @@ Hanafubuki **0.3.34 or later, before 0.4** (`engines.hanafubuki`), with:
 - the frame client's `pickDirectory()`, `navigateInstance()` and `locale()`,
   and the frame UI kit (`__hanafubuki/ui.css`);
 - the frame component bundle, UI API 1 (`__hanafubuki/ui.js` with
-  `vue.js` and `ui-components.css`), added in 0.3.34;
+  `vue.js` and `ui-components.css`);
 - `[update]` in the manifest.
 
 The backend's Python requirements are installed by the application into the
-extension's data directory when it is turned on: `requests`, and on Windows
-`py7zr` for the `.7z` packages. py7zr is not asked for on Python 3.15 (the
+extension's data directory when it is turned on: the API 2 SDK
+(`hanafubuki-extension==0.4.16`), `requests`, and on Windows `py7zr` for the `.7z` packages. py7zr is not asked for on Python 3.15 (the
 application's default), where its codecs publish no wheels and would need a
 compiler. There a `.7z` package is extracted by 7-Zip's command line, as the
 original downloader extracted it:
@@ -149,15 +149,15 @@ to the built chunk in `ui/`:
 
 | Import | Built as | What it is |
 | --- | --- | --- |
-| `@hanafubuki/frame` | `../__hanafubuki/frame.js` | the frame client |
-| `@hanafubuki/ui` | `../__hanafubuki/ui.js` | the component bundle (UI API 1) |
+| `@hanafubuki/extension-sdk/frame` | `../__hanafubuki/frame.js` | the frame client |
+| `@hanafubuki/extension-sdk/ui` | `../__hanafubuki/ui.js` | the component bundle (UI API 1) |
 | `vue` | `../__hanafubuki/vue.js` | Vue's runtime-only build, the application's |
 
 `ui.js` imports Vue as `./vue.js`, the same URL, so the page and the components
 share one Vue runtime; the page ships no Vue of its own, and its templates are
 compiled at build time (the runtime has no compiler, and the frame's policy
 allows no `eval`). `web/package.json` pins `vue` to the application's version
-(3.5.44 in Hanafubuki 0.3.34), which compiles the templates and types the
+(3.5.46 in Hanafubuki 0.4.16), which compiles the templates and types the
 components. `main.ts` installs `frameUi` on the app with the frame
 client, whose `pickDirectory` it wraps to title the folder dialog.
 
@@ -176,29 +176,24 @@ As a page (the `pages` slot) it takes the whole content area and scrolls its
 own document; nothing in its CSS sizes the document or clips it. It follows the
 application's language (`locale()`), falling back to the backend's.
 
-`web/hanafubuki/frame.d.ts` and `web/hanafubuki/ui.d.ts` are the frame client's
-and the component bundle's typings, unedited copies of Hanafubuki's
-`sdk/frame/frame.d.ts` and `sdk/ui/ui.d.ts` (the SDK is not published as a
-package, and the page must build from this repository alone); `tsconfig.json`
-maps the `@hanafubuki/frame` and `@hanafubuki/ui` imports to them, and `vue` in
-`ui.d.ts` resolves to `web/node_modules/vue`. Refresh them from a Hanafubuki
-checkout when the host changes:
-`cp ../Hanafubuki/sdk/frame/frame.d.ts ../Hanafubuki/sdk/ui/ui.d.ts web/hanafubuki/`.
+The page takes its frame and component declarations from the published npm
+package `@hanafubuki/extension-sdk@0.4.16`.
 
-**The backend's tests** need the Python SDK and sd_webui_all_in_one on the
-import path, as the application provides them, and `requests` and `py7zr`:
+**The backend's tests** run against the published Python SDK, the Kardia
+process host and sd-webui-all-in-one. In a development environment:
 
 ```sh
-export PYTHONPATH=/path/to/Hanafubuki/sdk/python:/path/to/sd-webui-all-in-one
+python -m pip install -r requirements.txt 'pykardia[host]' pytest requests py7zr
+export PYTHONPATH=/path/to/sd-webui-all-in-one
 python -m pytest
 python -m ruff check . && python -m ruff format --check .
-python -m ty check --python "$(command -v python)" backend tests
+python -m ty check --python "$(command -v python)" --extra-search-path "$PYTHONPATH" backend tests
 ```
 
 They read a recorded `portable_list.json`, serve mirrors and archives (zip,
 tar.gz, 7z) from a local HTTP server, run whole jobs through the real
 `download_file` and `extract_archive` against a stand-in host, and run
-`backend/main.py` over the protocol. The 7-Zip fallback runs against a
+the packaged `backend/main.py` over the Kardia process transport. The 7-Zip fallback runs against a
 stand-in script that speaks 7-Zip's command line and progress (POSIX only),
 and against a real `7za`/`7z`/`7zz` when one is on `PATH`. `PORTABLE_DOWNLOADER_LIST_URLS`
 (comma-separated) replaces the list's mirrors for the tests; the application
@@ -253,11 +248,11 @@ GPL-3.0-only.
   且能正常运行后才使用；Linux 与 macOS 不会下载，请安装 7-Zip（`7zip` 或 `p7zip-full`
   软件包，或 `brew install sevenzip`）。Linux 与 macOS 的整合包为 `.tar.gz`，无需 7-Zip。
   py7zr 与 7-Zip 都不可用时，7z 整合包会在下载前被拒绝，需关闭“下载后解压”并手动解压。
-- **要求**：Hanafubuki 0.3.34 及以上、0.4 以下，且包含所需的宿主功能
+- **要求**：Hanafubuki 0.4.16 及以上、0.5 以下（扩展后端 API 2），且包含所需的宿主功能
   （`sdWebuiAllInOne`、`registerInstances` 与 `instances.scan`、
   `host.info.instancesDir`、`pages` 页面、frame 客户端的 `pickDirectory()`、
   `navigateInstance()` 与 `locale()`、框架界面套件 `__hanafubuki/ui.css`、
-  0.3.34 起提供的框架组件包 `__hanafubuki/ui.js`（UI API 1）、`[update]`）。
+  框架组件包 `__hanafubuki/ui.js`（UI API 1）、`[update]`）。
 - **外观**：页面由 Hanafubuki 提供给框架的 Vue 组件包和界面套件构成，下拉框、标签页、
   路径输入框、表单字段、信息栏、进度条、状态标记、工具提示、按钮、卡片、滚动条和字体
   与应用一致，并跟随应用的主题、强调色和语言。

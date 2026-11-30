@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
+from hanafubuki_extension import RpcError
 from portable_downloader.jobs import Job, JobCancelled, JobQueue
 from support import wait_for
 
@@ -143,3 +145,25 @@ def test_stop_cancels_everything_and_refuses_new_jobs() -> None:
         pass
     else:
         raise AssertionError("a stopped queue took a job")
+
+
+def test_overlapping_calls_admit_one_download_per_destination() -> None:
+    queue = JobQueue(Gate(), lambda: None)
+    start = threading.Barrier(2)
+
+    def enqueue() -> bool:
+        start.wait()
+        try:
+            queue.enqueue(_job("same"))
+        except RpcError as error:
+            assert "already in the queue" in error.message
+            return False
+        return True
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as callers:
+            results = [callers.submit(enqueue) for _ in range(2)]
+            assert sorted(result.result() for result in results) == [False, True]
+        assert len(queue.snapshot()) == 1
+    finally:
+        queue.stop()

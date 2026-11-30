@@ -231,13 +231,6 @@ class Backend(Handler):
                 f"{filename} is a 7z archive, which needs py7zr or 7-Zip to extract: "
                 f"{missing}, or turn off extracting after download to download it anyway",
             )
-        if any(
-            job["filename"] == filename
-            and job["folder"] == folder
-            and job["state"] in ("queued", *ACTIVE)
-            for job in self._queue.snapshot()
-        ):
-            raise RpcError(INVALID_PARAMS, f"{filename} is already in the queue for {folder}")
         job = Job(
             key=key,
             display_name=package.display_name,
@@ -345,7 +338,7 @@ class Backend(Handler):
         state = self.state()
         try:
             host.emit_state(state)
-        except OSError:
+        except RpcError:
             return
         for job in state["jobs"]:
             self._report(host, job)

@@ -1,6 +1,6 @@
 // The page's connection to its backend, through the host's frame client only:
 // a frame has no network of its own (connect-src 'none').
-import * as frame from "@hanafubuki/frame";
+import * as frame from "@hanafubuki/extension-sdk/frame";
 import { computed, ref, shallowRef, watch } from "vue";
 import type { Channel, DownloaderState, Package, PackagesAnswer, Source } from "./model";
 

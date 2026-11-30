@@ -13,10 +13,12 @@ import shutil
 import subprocess
 import sys
 import threading
+import zipfile
 from pathlib import Path
-from typing import Any, BinaryIO, cast
+from typing import Any
 
-from hanafubuki_extension.protocol import read_frame, write_frame
+from pykardia.hmr import GuestCommand, GuestProcess, ProcessGuest, Spawner
+from pykardia.hmr.guest import CallControl, Export, GuestHost
 from support import (
     TOP_DIR,
     HttpServer,
@@ -27,67 +29,50 @@ from support import (
     wait_for,
 )
 
-ROOT = Path(__file__).resolve().parent.parent
+from scripts.package import build
 
 
-class Application:
-    """The application's side of one backend process."""
+class BackendProcess(Spawner):
+    def __init__(self, process: subprocess.Popen[bytes]) -> None:
+        self.process = process
+
+    def spawn(self, command: GuestCommand) -> GuestProcess:
+        return GuestProcess.from_child(self.process)
+
+
+class Application(GuestHost):
+    """A real Kardia host serving the application's extension methods."""
 
     def __init__(self, process: subprocess.Popen[bytes], answers: dict[str, Any]) -> None:
-        self.process = process
+        super().__init__(None, None)
         self.answers = answers
         self.requests: list[tuple[str, Any]] = []
-        self.notifications: list[tuple[str, Any]] = []
-        self.responses: dict[int, dict[str, Any]] = {}
-        self.failure: Exception | None = None
         self.lock = threading.Lock()
-        self.next_id = 1
-        self.reader = threading.Thread(target=self._read, daemon=True)
-        self.reader.start()
+        self.guest = ProcessGuest(
+            GuestCommand(""), BackendProcess(process), timeout=15
+        ).instantiate(self)
 
-    def _read(self) -> None:
-        assert self.process.stdout is not None
-        try:
-            while (message := read_frame(cast(BinaryIO, self.process.stdout))) is not None:
-                if "method" not in message:
-                    with self.lock:
-                        self.responses[message["id"]] = message
-                    continue
-                method, params = message["method"], message.get("params")
-                if "id" not in message:
-                    with self.lock:
-                        self.notifications.append((method, params))
-                    continue
-                with self.lock:
-                    self.requests.append((method, params))
-                answer = self.answers.get(method, {})
-                self._send(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": message["id"],
-                        "result": answer(params) if callable(answer) else answer,
-                    }
-                )
-        except Exception as error:  # noqa: BLE001 - the test asserts there is none
-            self.failure = error
+    def provide(self, key: str, value: Any) -> None:
+        assert key == "extension"
 
-    def _send(self, message: dict[str, Any]) -> None:
-        assert self.process.stdin is not None
+    def invoke(self, key: str, method: str, args: Any) -> Any:
+        assert key == "hanafubuki.host"
+        if method == "$notify":
+            method, args = args["method"], args["params"]
         with self.lock:
-            write_frame(cast(BinaryIO, self.process.stdin), message)
+            self.requests.append((method, args))
+        return {"result": self.answers.get(method, {})}
 
-    def call(self, method: str, params: Any = None, timeout: float = 15) -> Any:
-        with self.lock:
-            call_id = self.next_id
-            self.next_id += 1
-        self._send({"jsonrpc": "2.0", "id": call_id, "method": method, "params": params or {}})
-        response = wait_for(lambda: self.responses.get(call_id), timeout=timeout)
-        assert "error" not in response, response
-        return response["result"]
+    def call(self, method: str, params: Any = None) -> Any:
+        payload = {"key": "extension", "method": method, "args": params or {}}
+        reply = json.loads(
+            self.guest.call(Export.CALL, json.dumps(payload).encode(), CallControl())
+        )
+        assert "result" in reply, reply
+        return reply["result"]
 
     def pushed(self) -> list[Any]:
-        with self.lock:
-            return [params["state"] for method, params in self.notifications if method == "ui.emit"]
+        return [params["state"] for params in self.requested("ui.emit")]
 
     def requested(self, method: str) -> list[Any]:
         with self.lock:
@@ -115,10 +100,13 @@ def test_the_backend_speaks_the_protocol_through_a_whole_job(
         "HANAFUBUKI_EXTENSION_DATA": str(data_dir),
         "PORTABLE_DOWNLOADER_LIST_URLS": list_url,
     }
+    package = tmp_path / "installed"
+    with zipfile.ZipFile(build(tmp_path)) as archive:
+        archive.extractall(package)
     stderr = (tmp_path / "backend.log").open("wb")
     process = subprocess.Popen(
-        [sys.executable, str(ROOT / "backend" / "main.py")],
-        cwd=ROOT,
+        [sys.executable, str(package / "backend" / "main.py")],
+        cwd=package,
         env=env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -128,8 +116,8 @@ def test_the_backend_speaks_the_protocol_through_a_whole_job(
         process,
         {
             "host.info": {
-                "version": "0.3.29",
-                "protocolVersion": 1,
+                "version": "0.4.16",
+                "protocolVersion": 2,
                 "locale": "zh",
                 "platform": "linux",
                 "instancesDir": str(folder),
@@ -141,21 +129,26 @@ def test_the_backend_speaks_the_protocol_through_a_whole_job(
         },
     )
     try:
+        meta = json.loads(app.guest.call(Export.META, b"", CallControl()))
+        assert meta["plugin"]["provide"] == ["extension"]
+        assert meta["plugin"]["inject"] == ["hanafubuki.host"]
+        app.guest.call(
+            Export.APPLY, b'{"config":{},"imports":{"hanafubuki.host":{}}}', CallControl()
+        )
         initialized = app.call(
             "initialize",
             {
-                "protocolVersion": 1,
-                "extension": {"id": "io.github.licyk.portable-downloader", "version": "0.1.0"},
+                "protocolVersion": 2,
+                "extension": {"id": "io.github.licyk.portable-downloader", "version": "0.4.0"},
                 "permissions": {"instances": "read", "registerInstances": True},
-                "host": {"version": "0.3.29"},
+                "host": {"version": "0.4.16"},
                 "dataDir": str(data_dir),
                 "locale": "zh",
             },
         )
-        assert initialized["protocolVersion"] == 1
+        assert initialized["protocolVersion"] == 2
         assert {"activate", "deactivate", "ui"} <= set(initialized["hooks"])
         app.call("activate")
-        assert app.call("ping") == {}
         state = wait_for(
             lambda: (
                 (s := app.call("ui.state", {"context": {}}))["catalog"]["status"] == "ready" and s
@@ -190,17 +183,15 @@ def test_the_backend_speaks_the_protocol_through_a_whole_job(
         assert done["instances"] == [{"id": "comfyui-1", "name": "ComfyUI 1"}]
         assert app.requested("instances.scan") == [{"path": str(folder / TOP_DIR)}]
         assert wait_for(lambda: app.requested("ui.notify"))[-1]["message"].startswith("ComfyUI")
+        app.guest.emit("event", {"topic": "settings", "data": {"values": {"channel": "stable"}}})
+        wait_for(lambda: app.call("ui.state")["settings"]["channel"] == "stable")
         app.call("deactivate")
         assert app.call("shutdown") == {}
-        assert process.stdin is not None
-        process.stdin.close()
+        app.guest.call(Export.DISPOSE, b"", CallControl())
         assert process.wait(timeout=10) == 0
-        app.reader.join(timeout=5)
     finally:
-        if process.poll() is None:
-            process.kill()
+        app.guest.close()
         stderr.close()
 
-    assert app.failure is None, f"stdout carried something that is not a frame: {app.failure}"
     log = (tmp_path / "backend.log").read_text(encoding="utf-8", errors="replace")
     assert filename in log  # the library's own log lines went to stderr, not the protocol

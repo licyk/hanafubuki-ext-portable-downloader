@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BaseDropdown, FormField, type StatusTone, StatusBadge, Tooltip } from "@hanafubuki/ui";
+import { BaseDropdown, FormField, type StatusTone, StatusBadge, Tooltip } from "@hanafubuki/extension-sdk/ui";
 import { computed, ref, watch } from "vue";
 import { formatBuildDate, formatBytes } from "../format";
 import type { MessageKey, Translate } from "../i18n";

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { InfoBar, ProgressBar } from "@hanafubuki/ui";
+import { InfoBar, ProgressBar } from "@hanafubuki/extension-sdk/ui";
 import { computed } from "vue";
 import { formatBuildDate, formatBytes, formatPercent, formatSpeed } from "../format";
 import type { MessageKey, Translate } from "../i18n";

@@ -1,6 +1,5 @@
-# Installed by Hanafubuki with `pip install --target` into the extension's
-# data directory. The managed Python has neither: without requests the
-# library's downloader falls back to urllib (no progress, no cancel).
+hanafubuki-extension==0.4.16
+# Without requests the library falls back to urllib (no progress or cancellation).
 requests>=2.31
 # py7zr extracts the Windows packages (.7z; the Linux and macOS ones are
 # .tar.gz). Its codecs (pyppmd, pybcj, inflate64) publish no wheels for

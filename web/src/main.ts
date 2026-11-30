@@ -1,5 +1,5 @@
-import * as frame from "@hanafubuki/frame";
-import { frameUi } from "@hanafubuki/ui";
+import * as frame from "@hanafubuki/extension-sdk/frame";
+import { frameUi } from "@hanafubuki/extension-sdk/ui";
 import { createApp } from "vue";
 import App from "./App.vue";
 import { pickLocale, translator } from "./i18n";

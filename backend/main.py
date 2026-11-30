@@ -13,7 +13,7 @@ def _protocol_stream():
     child process (aria2c) writing to descriptor 1 would break a frame. So the
     protocol gets a duplicate of descriptor 1, and descriptor 1 becomes stderr's.
     """
-    protocol = os.fdopen(os.dup(1), "wb")
+    protocol = os.fdopen(os.dup(1), "w", encoding="utf-8")
     sys.stdout.flush()
     os.dup2(2, 1)
     sys.stdout = sys.stderr
@@ -24,7 +24,7 @@ def main() -> None:
     """Runs the backend until the application stops it."""
     protocol = _protocol_stream()
 
-    from hanafubuki_extension import run
+    from hanafubuki_extension import run_guest
     from portable_downloader.app import Backend
     from portable_downloader.catalog import LIST_URLS
 
@@ -32,7 +32,10 @@ def main() -> None:
     # environment, so this never reaches an installed extension.
     override = os.environ.get("PORTABLE_DOWNLOADER_LIST_URLS", "")
     urls = [url for url in override.split(",") if url] or list(LIST_URLS)
-    run(Backend(list_urls=urls), sys.stdin.buffer, protocol)
+    backend = Backend(list_urls=urls)
+    # Kardia captures stdout.buffer, then sends guest prints to stderr.
+    sys.stdout = protocol
+    run_guest(backend)
 
 
 if __name__ == "__main__":

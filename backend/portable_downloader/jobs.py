@@ -9,6 +9,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from hanafubuki_extension import INVALID_PARAMS, RpcError
+
 ACTIVE = ("downloading", "extracting", "registering")
 FINISHED = ("done", "failed", "cancelled")
 
@@ -117,6 +119,15 @@ class JobQueue:
         with self._condition:
             if self._stopped:
                 raise RuntimeError("the downloader is stopping")
+            if any(
+                other.filename == job.filename
+                and other.folder == job.folder
+                and other.state not in FINISHED
+                for other in self._jobs
+            ):
+                raise RpcError(
+                    INVALID_PARAMS, f"{job.filename} is already in the queue for {job.folder}"
+                )
             self._jobs.append(job)
             if self._worker is None:
                 self._worker = threading.Thread(target=self._work, name="downloads", daemon=True)

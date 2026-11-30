@@ -8,7 +8,7 @@ import {
   PathInput,
   RefreshButton,
   useUiStrings,
-} from "@hanafubuki/ui";
+} from "@hanafubuki/extension-sdk/ui";
 import { computed, onMounted, ref, watch } from "vue";
 import JobItem from "./components/JobItem.vue";
 import PackageCard from "./components/PackageCard.vue";

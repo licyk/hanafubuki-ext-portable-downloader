@@ -45,7 +45,7 @@ def test_every_file_the_manifest_names_exists() -> None:
     assert MANIFEST["id"] == "io.github.licyk.portable-downloader"
     assert backend["sdWebuiAllInOne"] is True
     assert MANIFEST["permissions"] == {"instances": "read", "registerInstances": True}
-    assert MANIFEST["engines"] == {"hanafubuki": ">=0.3.34, <0.4", "api": 1}
+    assert MANIFEST["engines"] == {"hanafubuki": ">=0.4.16, <0.5", "api": 2}
     assert MANIFEST["update"] == {"url": f"{RELEASES}/latest/download/latest.json"}
 
 

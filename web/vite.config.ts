@@ -8,8 +8,8 @@ import { defineConfig } from "vite";
 // `ui/index.html`. `vue` must resolve to the same URL `ui.js` imports
 // (`./vue.js` beside it), so the page and the components share one runtime.
 const HOST_MODULES = {
-  "@hanafubuki/frame": "../__hanafubuki/frame.js",
-  "@hanafubuki/ui": "../__hanafubuki/ui.js",
+  "@hanafubuki/extension-sdk/frame": "../__hanafubuki/frame.js",
+  "@hanafubuki/extension-sdk/ui": "../__hanafubuki/ui.js",
   vue: "../__hanafubuki/vue.js",
 };
 
