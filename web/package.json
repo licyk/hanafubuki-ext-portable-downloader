@@ -9,7 +9,7 @@
     "test": "node node_modules/vitest/vitest.mjs run"
   },
   "devDependencies": {
-    "@hanafubuki/extension-sdk": "0.4.16",
+    "@hanafubuki/extension-sdk": "0.4.51",
     "@vitejs/plugin-vue": "^6.0.10",
     "typescript": "~6.0.3",
     "vite": "^8.3.5",

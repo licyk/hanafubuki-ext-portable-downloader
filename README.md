@@ -40,7 +40,7 @@ as an instance you can open right away.
 
 ## Requirements
 
-Hanafubuki **0.4.16 or later, before 0.5** (`engines.hanafubuki`), with:
+Hanafubuki **0.4.51 or later, before 0.5** (`engines.hanafubuki`), with:
 
 - Python backends that import `sd_webui_all_in_one` (`[backend] sdWebuiAllInOne`);
 - the `registerInstances` permission and the `instances.scan` host method;
@@ -54,7 +54,7 @@ Hanafubuki **0.4.16 or later, before 0.5** (`engines.hanafubuki`), with:
 
 The backend's Python requirements are installed by the application into the
 extension's data directory when it is turned on: the API 2 SDK
-(`hanafubuki-extension==0.4.16`), `requests`, and on Windows `py7zr` for the `.7z` packages. py7zr is not asked for on Python 3.15 (the
+(`hanafubuki-extension==0.4.51`), `requests`, and on Windows `py7zr` for the `.7z` packages. py7zr is not asked for on Python 3.15 (the
 application's default), where its codecs publish no wheels and would need a
 compiler. There a `.7z` package is extracted by 7-Zip's command line, as the
 original downloader extracted it:
@@ -157,7 +157,7 @@ to the built chunk in `ui/`:
 share one Vue runtime; the page ships no Vue of its own, and its templates are
 compiled at build time (the runtime has no compiler, and the frame's policy
 allows no `eval`). `web/package.json` pins `vue` to the application's version
-(3.5.46 in Hanafubuki 0.4.16), which compiles the templates and types the
+(3.5.46 in Hanafubuki 0.4.51), which compiles the templates and types the
 components. `main.ts` installs `frameUi` on the app with the frame
 client, whose `pickDirectory` it wraps to title the folder dialog.
 
@@ -177,7 +177,7 @@ own document; nothing in its CSS sizes the document or clips it. It follows the
 application's language (`locale()`), falling back to the backend's.
 
 The page takes its frame and component declarations from the published npm
-package `@hanafubuki/extension-sdk@0.4.16`.
+package `@hanafubuki/extension-sdk@0.4.51`.
 
 **The backend's tests** run against the published Python SDK, the Kardia
 process host and sd-webui-all-in-one. In a development environment:
@@ -248,7 +248,7 @@ GPL-3.0-only.
   且能正常运行后才使用；Linux 与 macOS 不会下载，请安装 7-Zip（`7zip` 或 `p7zip-full`
   软件包，或 `brew install sevenzip`）。Linux 与 macOS 的整合包为 `.tar.gz`，无需 7-Zip。
   py7zr 与 7-Zip 都不可用时，7z 整合包会在下载前被拒绝，需关闭“下载后解压”并手动解压。
-- **要求**：Hanafubuki 0.4.16 及以上、0.5 以下（扩展后端 API 2），且包含所需的宿主功能
+- **要求**：Hanafubuki 0.4.51 及以上、0.5 以下（扩展后端 API 2），且包含所需的宿主功能
   （`sdWebuiAllInOne`、`registerInstances` 与 `instances.scan`、
   `host.info.instancesDir`、`pages` 页面、frame 客户端的 `pickDirectory()`、
   `navigateInstance()` 与 `locale()`、框架界面套件 `__hanafubuki/ui.css`、

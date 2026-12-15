@@ -45,8 +45,17 @@ def test_every_file_the_manifest_names_exists() -> None:
     assert MANIFEST["id"] == "io.github.licyk.portable-downloader"
     assert backend["sdWebuiAllInOne"] is True
     assert MANIFEST["permissions"] == {"instances": "read", "registerInstances": True}
-    assert MANIFEST["engines"] == {"hanafubuki": ">=0.4.16, <0.5", "api": 2}
+    assert MANIFEST["engines"] == {"hanafubuki": ">=0.4.51, <0.5", "api": 2}
     assert MANIFEST["update"] == {"url": f"{RELEASES}/latest/download/latest.json"}
+
+
+def test_one_page_is_shared_by_the_home_tile_and_title_bar() -> None:
+    (page,) = MANIFEST["contributes"]["ui"]
+    assert (page["slot"], page["kind"], page["id"]) == ("pages", "frame", "downloader")
+    assert page["entry"] == "ui/index.html" and page["home"]
+    assert page["icon"] == {"lucide": "download"}
+    assert page["requiresBackend"] == "placeholder"
+    assert page["title"]["zh"] and page["title"]["en"]
 
 
 def test_every_settings_message_key_has_both_locales() -> None:

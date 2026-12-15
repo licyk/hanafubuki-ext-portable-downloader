@@ -55,7 +55,7 @@ class Application(GuestHost):
     def provide(self, key: str, value: Any) -> None:
         assert key == "extension"
 
-    def invoke(self, key: str, method: str, args: Any) -> Any:
+    async def invoke_async(self, key: str, method: str, args: Any) -> Any:
         assert key == "hanafubuki.host"
         if method == "$notify":
             method, args = args["method"], args["params"]
@@ -116,7 +116,7 @@ def test_the_backend_speaks_the_protocol_through_a_whole_job(
         process,
         {
             "host.info": {
-                "version": "0.4.16",
+                "version": "0.4.51",
                 "protocolVersion": 2,
                 "locale": "zh",
                 "platform": "linux",
@@ -141,7 +141,7 @@ def test_the_backend_speaks_the_protocol_through_a_whole_job(
                 "protocolVersion": 2,
                 "extension": {"id": "io.github.licyk.portable-downloader", "version": "0.4.0"},
                 "permissions": {"instances": "read", "registerInstances": True},
-                "host": {"version": "0.4.16"},
+                "host": {"version": "0.4.51"},
                 "dataDir": str(data_dir),
                 "locale": "zh",
             },

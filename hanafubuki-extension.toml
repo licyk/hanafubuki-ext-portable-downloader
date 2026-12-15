@@ -7,7 +7,7 @@ license = "GPL-3.0-only"
 description = { en = "Lists the sd-webui-all-in-one portable packages for this platform, downloads and extracts the one you choose, and registers it as an instance.", zh = "列出适用于当前平台的 sd-webui-all-in-one 整合包，下载并解压所选整合包，然后将其注册为实例。" }
 
 [engines]
-hanafubuki = ">=0.4.16, <0.5"
+hanafubuki = ">=0.4.51, <0.5"
 api = 2
 
 # Each release publishes `latest.json` beside its package (scripts/package.py).
@@ -29,5 +29,5 @@ registerInstances = true    # instances.scan: attach the extracted package
 settings = "schemas/settings.json"
 locales = "locales/{locale}.json"
 ui = [
-  { slot = "pages", kind = "frame", entry = "ui/index.html", id = "downloader", title = { en = "Portable packages", zh = "整合包下载" } },
+  { slot = "pages", kind = "frame", entry = "ui/index.html", id = "downloader", home = true, icon = { lucide = "download" }, requiresBackend = "placeholder", title = { en = "Portable packages", zh = "整合包下载" } },
 ]
