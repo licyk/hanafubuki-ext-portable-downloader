@@ -55,6 +55,21 @@ def test_the_stem_drops_the_archive_suffix(filename: str, stem: str) -> None:
     assert archive_stem(filename) == stem
 
 
+def test_late_progress_does_not_leave_a_completed_archive_looking_partial() -> None:
+    out = io.StringIO()
+    with extract_child._Bar(100, extract_child._Reports(out)) as progress:
+        progress.update(30)
+    progress.update(70)
+    assert json.loads(out.getvalue().splitlines()[-1]) == {"done": 100, "total": 100}
+    with (
+        pytest.raises(OSError, match="failed"),
+        extract_child._Bar(100, extract_child._Reports(out)) as progress,
+    ):
+        progress.update(30)
+        raise OSError("failed")
+    assert json.loads(out.getvalue().splitlines()[-1]) == {"done": 30, "total": 100}
+
+
 @pytest.mark.parametrize("kind", list(FORMATS))
 def test_a_wrapped_package_lands_as_its_top_directory(tmp_path: Path, kind: str) -> None:
     archive = _archive(tmp_path, kind, portable_files())
