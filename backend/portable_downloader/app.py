@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import threading
 from collections.abc import Callable, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +94,7 @@ class Backend(Handler):
         self._catalog_status = "loading"
         self._catalog_error: str | None = None
         self._from_cache = False
+        self._refreshed_at: str | None = None
         self._revision = 0
         self._refreshing = False
         self._progress_open: set[str] = set()
@@ -159,6 +161,7 @@ class Backend(Handler):
                 "status": self._catalog_status,
                 "updateTime": self._catalog.update_time if self._catalog else None,
                 "fromCache": self._from_cache,
+                "refreshedAt": self._refreshed_at,
                 "error": self._catalog_error,
                 "revision": self._revision,
             }
@@ -281,6 +284,7 @@ class Backend(Handler):
             self._save_cache(document)
             with self._lock:
                 self._catalog, self._from_cache, self._catalog_error = catalog, False, None
+                self._refreshed_at = datetime.now(timezone.utc).isoformat()
                 self._revision += 1
         except (CatalogError, RpcError) as error:
             with self._lock:

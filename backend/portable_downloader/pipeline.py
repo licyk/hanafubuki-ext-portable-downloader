@@ -65,12 +65,21 @@ class JobRunner:
             )
         except ExtractCancelled as error:
             raise JobCancelled() from error
+        warnings = []
+        retained = job.archive_path
         if job.delete_archive:
-            archive.unlink(missing_ok=True)
-        queue.update(job, state="registering", package_path=str(package))
+            try:
+                archive.unlink(missing_ok=True)
+                retained = None
+            except OSError as error:
+                warnings.append(str(error))
+        queue.update(job, state="registering", package_path=str(package), archive_path=retained)
         registration = self._register(package)
         queue.update(
-            job, state="done", instances=registration.instances, warnings=registration.warnings
+            job,
+            state="done",
+            instances=registration.instances,
+            warnings=warnings + registration.warnings,
         )
 
     def _find_sevenzip(self, job: Job) -> Path | None:

@@ -99,6 +99,7 @@ def test_activation_reads_the_host_and_the_state_is_small(
     assert state["gpu"] == {"detected": True, "vendors": ["nvidia"]}
     assert state["catalog"]["updateTime"] == "2026-11-11T01:54:13Z"
     assert state["catalog"]["fromCache"] is False
+    assert state["catalog"]["refreshedAt"] is not None
     assert host.called("events.subscribe") == [{"topics": ["settings"]}]
     assert (tmp_path / "data" / "portable_list.json").is_file()
     assert len(json.dumps(state)) < 4096
@@ -312,6 +313,7 @@ def test_a_job_downloads_extracts_and_registers(
     assert done["packagePath"] == str(package)
     assert (package / "core" / "nodes.py").is_file()
     assert not (folder / filename).exists()
+    assert done["archivePath"] is None
     assert sorted(path.name for path in folder.iterdir()) == [TOP_DIR]
     assert host.called("instances.scan") == [{"path": str(package)}]
     assert done["instances"] == [{"id": "inst-1", "name": "ComfyUI"}]
