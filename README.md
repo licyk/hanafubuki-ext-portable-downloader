@@ -103,18 +103,12 @@ once by hand.
 
 ## Usage
 
-1. Open **Portable packages** from the title bar's **Extension pages** menu.
-2. Pick the source and channel, search, and choose a version.
-3. Check the download folder (by default the extension's setting, or the
-   application's instances folder) or press its **Browse** button. Each package goes into
-   its own folder there.
-4. Press **Download**. The queue shows each job's progress; **Cancel** stops
-   it (a cancelled download resumes if you queue it again).
-5. When it is done, press **Open** to go to the new instance.
+1. Open **Portable packages** on Home or in the title bar’s **Extension pages** menu. Both entries open the same queue. The header shows the platform, GPU detection, catalogue publication time and last refresh.
+2. Pick a source and a channel, then search for a package. Select a card with the pointer or arrow keys. On narrow screens the page jumps to **Download options**. **Back to packages** restores focus in the list.
+3. Review the actual filename, version and destination. The default location is your extension setting or the application's instances folder. Use **Browse** to choose another. Expand **Extraction and downloader** to change the tool for this job or to keep only the archive. Deletion applies only after successful extraction.
+4. Press **Add to queue**. Active tasks show their stage, progress and cancellation control. You can leave the page while a job runs. Expand **History** to retry failed or cancelled jobs, review scan warnings and open any registered instance. Clearing history keeps files on disk.
 
-Settings → Extensions → Portable package downloader holds the defaults: source,
-channel, download tool, extract after download, delete the archive after
-extracting, and the default folder.
+Set the initial choices under **Settings → Extensions → Portable package downloader**. An edited directory and options stay in place when settings refresh. Changes to the queue do not reload the catalogue.
 
 ## Development
 
@@ -134,10 +128,10 @@ scripts/package.py       builds the installable archive
 
 ```sh
 cd web
-npm install          # no bin links, see above
-npm run check        # vue-tsc
-npm test             # vitest
-npm run build        # writes ../ui
+npm ci --no-bin-links
+bun run check
+bun run test
+bun run build        # writes ../ui
 ```
 
 The page runs in a sandboxed frame with an opaque origin and the policy
@@ -157,24 +151,7 @@ to the built chunk in `ui/`:
 share one Vue runtime; the page ships no Vue of its own, and its templates are
 compiled at build time (the runtime has no compiler, and the frame's policy
 allows no `eval`). `web/package.json` pins `vue` to the application's version
-(3.5.46 in Hanafubuki 0.4.51), which compiles the templates and types the
-components. `main.ts` installs `frameUi` on the app with the frame
-client, whose `pickDirectory` it wraps to title the folder dialog.
-
-It links the application's UI kit, `../__hanafubuki/ui.css`, then the
-components' styles, `../__hanafubuki/ui-components.css`, before its own
-stylesheet; Vite leaves the links as they are. The page uses the bundle's
-`BaseDropdown` (a package's version, the build's size as its alias), `BaseTabs`
-(the source and channel, `selection-mode="radio"`), `BaseInput` (the search),
-`PathInput` and `FormField` (the download folder, a version), `InfoBar`,
-`EmptyState`, `ProgressBar`, `StatusBadge` (a package's GPU), `Tooltip` and
-`RefreshButton`, and the kit's classes for what the bundle has no component
-for: `btn`, `checkbox`/`check-row` (the two options), `surface-card`,
-`text-secondary`. `web/src/style.css` keeps only a caption, the danger colour of
-a failed job and a hidden heading.
-As a page (the `pages` slot) it takes the whole content area and scrolls its
-own document; nothing in its CSS sizes the document or clips it. It follows the
-application's language (`locale()`), falling back to the backend's.
+to compile the templates and type the components. The page uses the host's shared UI, theme, motion and directory picker. The app shell is in `web/src/app`. The frame client and state subscriptions live under `shared/`. Catalogue browsing, per-job options and progress history each have their own folder under `features/`. The page owns its scroll area.
 
 The page takes its frame and component declarations from the published npm
 package `@hanafubuki/extension-sdk@0.4.51`.
@@ -183,7 +160,7 @@ package `@hanafubuki/extension-sdk@0.4.51`.
 process host and sd-webui-all-in-one. In a development environment:
 
 ```sh
-python -m pip install -r requirements.txt 'pykardia[host]' pytest requests py7zr
+python -m pip install -r requirements.txt 'pykardia[host]==0.7.0' pytest requests py7zr
 export PYTHONPATH=/path/to/sd-webui-all-in-one
 python -m pytest
 python -m ruff check . && python -m ruff format --check .
@@ -264,6 +241,6 @@ GPL-3.0-only.
 - **安装**：在 设置 → 扩展 中安装 Release 中的（或 `scripts/package.py` 生成的）压缩包，或将本仓库根目录
   作为开发链接。开发链接的目录中不能有符号链接，因此 `web/` 须使用 npm 安装依赖
   （`web/.npmrc` 已设置 `bin-links=false`），不要使用 bun 或 pnpm。
-- **使用**：在应用导航中打开“整合包下载”，选择下载源、版本通道和版本，确认下载目录后
-  点击“下载”；完成后点击“打开”进入新实例。默认值可在 设置 → 扩展 中修改。
+- 在首页或标题栏打开“整合包下载”。选择下载源、通道和整合包，在下载选项中查看版本、文件名和目录。窄屏下用“返回整合包列表”回到之前的选择。展开“解压与下载工具”可为本次任务单独选择 aria2 或 requests。关闭解压会保留压缩包。
+- 点击“加入下载队列”后可以离开页面。历史记录中可重试失败或已取消的任务、查看解压和扫描结果，或逐个打开已注册实例。清除历史记录会保留文件。首次选择的默认值可在扩展设置中修改。
 - **开发与打包**：见上文 [Development](#development) 与 [Packaging](#packaging)。
