@@ -63,6 +63,7 @@ class Job:
             "buildDate": self.build_date,
             "folder": self.folder,
             "autoExtract": self.auto_extract,
+            "downloadTool": self.tool,
             "deleteArchive": self.delete_archive,
             "state": self.state,
             "cancelling": self.cancel.is_set() and self.state not in FINISHED,

@@ -168,6 +168,7 @@ def test_settings_events_change_what_the_page_sees(tmp_path: Path, http_server: 
 @pytest.mark.parametrize(
     ("args", "message"),
     [
+        ({"downloadTool": "external"}, "downloadTool"),
         ({"filename": "x"}, "`key` is required"),
         ({"key": "comfyui_cuda", "filename": "x", "folder": "relative/dir"}, "absolute"),
         (
@@ -333,12 +334,24 @@ def test_without_auto_extract_the_archive_is_kept_and_nothing_registered(
     backend, host = _start(
         tmp_path,
         http_server,
-        **{"settings.get": {"values": {"autoExtract": False, "downloadTool": "requests"}}},
+        **{
+            "settings.get": {
+                "values": {"autoExtract": False, "deleteArchive": True, "downloadTool": "aria2"}
+            }
+        },
     )
 
     job = backend.dispatch(
-        "enqueue", {"key": "comfyui_cuda", "filename": filename, "folder": str(tmp_path / "out")}
+        "enqueue",
+        {
+            "key": "comfyui_cuda",
+            "filename": filename,
+            "folder": str(tmp_path / "out"),
+            "downloadTool": "requests",
+        },
     )
+    assert job["downloadTool"] == "requests" and not job["deleteArchive"]
+    assert backend.state()["settings"]["downloadTool"] == "aria2"
     done = wait_for(lambda: _finished(backend, job["id"]), timeout=60)
 
     assert done["state"] == "done"

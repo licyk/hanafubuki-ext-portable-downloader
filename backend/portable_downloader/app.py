@@ -23,7 +23,7 @@ from .catalog import (
 )
 from .jobs import ACTIVE, Job, JobQueue
 from .pipeline import JobRunner, Registration
-from .settings import CHANNELS, SOURCES, Settings
+from .settings import CHANNELS, SOURCES, TOOLS, Settings
 from .sevenzip import SevenZip, platform_download
 from .throttle import Throttle
 
@@ -214,6 +214,7 @@ class Backend(Handler):
             settings, catalog = self._settings, self._catalog
         source = _choice(args, "source", SOURCES, settings.source)
         channel = _choice(args, "channel", CHANNELS, settings.channel)
+        tool = _choice(args, "downloadTool", TOOLS, settings.download_tool)
         key, filename = _required_text(args, "key"), _required_text(args, "filename")
         folder = _folder(args.get("folder") or settings.default_folder or self._instances_dir)
         found = catalog.find(source, self._platform, key, channel, filename) if catalog else None
@@ -241,9 +242,9 @@ class Backend(Handler):
             build_date=entry.build_date,
             url=entry.url,
             folder=folder,
-            tool=settings.download_tool,
+            tool=tool,
             auto_extract=auto_extract,
-            delete_archive=_flag(args, "deleteArchive", settings.delete_archive),
+            delete_archive=auto_extract and _flag(args, "deleteArchive", settings.delete_archive),
         )
         return self._queue.enqueue(job)
 
