@@ -1,15 +1,27 @@
 <script setup lang="ts">
 import { InfoBar, ProgressBar } from "@hanafubuki/extension-sdk/ui";
 import { computed } from "vue";
-import { formatBuildDate, formatBytes, formatPercent, formatSpeed } from "../format";
-import type { MessageKey, Translate } from "../i18n";
-import { isFinished, jobFraction, type Job } from "../model";
+import {
+  formatBuildDate,
+  formatBytes,
+  formatPercent,
+  formatSpeed,
+} from "../../shared/format";
+import type { MessageKey, Translate } from "../../shared/i18n";
+import { isFinished, jobFraction } from "./jobs";
+import type { Job } from "../../shared/contracts";
 
-const props = defineProps<{ job: Job; t: Translate }>();
+const props = defineProps<{
+  job: Job;
+  t: Translate;
+  busy: boolean;
+  duplicate: boolean;
+}>();
 
 const emit = defineEmits<{
-  cancel: [jobId: string];
-  remove: [jobId: string];
+  cancel: [];
+  remove: [];
+  retry: [];
   open: [instanceId: string];
 }>();
 
@@ -22,7 +34,11 @@ const stateKey = computed(
 
 const label = computed(() => {
   const job = props.job;
-  const when = job.version ? `v${job.version}` : job.buildDate ? formatBuildDate(job.buildDate) : "";
+  const when = job.version
+    ? `v${job.version}`
+    : job.buildDate
+      ? formatBuildDate(job.buildDate)
+      : "";
   return when ? `${job.displayName} · ${when}` : job.displayName;
 });
 
@@ -31,14 +47,14 @@ const detail = computed(() => {
   if (job.cancelling) return props.t("cancelling");
   if (job.state === "downloading" && job.downloaded > 0) {
     const done = formatBytes(job.downloaded);
-    const amount = job.total ? props.t("ofTotal", { done, total: formatBytes(job.total) }) : done;
+    const amount = job.total
+      ? props.t("ofTotal", { done, total: formatBytes(job.total) })
+      : done;
     return job.speed > 0 ? `${amount} · ${formatSpeed(job.speed)}` : amount;
   }
-  if (job.state === "extracting" && fraction.value !== null) return formatPercent(fraction.value);
-  if (job.state === "done" && job.instances.length === 0) {
-    const path = job.packagePath ?? job.archivePath;
-    return path ? props.t("savedTo", { path }) : "";
-  }
+  if (job.state === "extracting" && fraction.value !== null)
+    return formatPercent(fraction.value);
+
   return "";
 });
 </script>
@@ -49,7 +65,11 @@ const detail = computed(() => {
       <div class="text">
         <p class="name">{{ label }}</p>
         <p class="caption text-secondary">
-          <span :class="{ danger: job.state === 'failed' }" aria-live="polite">{{ t(stateKey) }}</span>
+          <span
+            :class="{ danger: job.state === 'failed' }"
+            aria-live="polite"
+            >{{ t(stateKey) }}</span
+          >
           <template v-if="detail"> · {{ detail }}</template>
         </p>
       </div>
@@ -57,12 +77,27 @@ const detail = computed(() => {
         v-if="!finished"
         type="button"
         class="btn btn-sm"
-        :disabled="job.cancelling"
-        @click="emit('cancel', job.id)"
+        :disabled="busy || job.cancelling"
+        @click="emit('cancel')"
       >
         {{ t("cancel") }}
       </button>
-      <button v-else type="button" class="btn btn-sm btn-subtle" @click="emit('remove', job.id)">
+      <button
+        v-if="job.state === 'failed' || job.state === 'cancelled'"
+        type="button"
+        class="btn btn-sm"
+        :disabled="busy || duplicate"
+        @click="emit('retry')"
+      >
+        {{ t(duplicate ? "queued" : "retry") }}
+      </button>
+      <button
+        v-if="finished"
+        type="button"
+        class="btn btn-sm btn-subtle"
+        :disabled="busy"
+        @click="emit('remove')"
+      >
         {{ t("remove") }}
       </button>
     </div>
@@ -72,9 +107,37 @@ const detail = computed(() => {
       :value="fraction === null ? null : fraction * 100"
       :tone="job.cancelling ? 'muted' : undefined"
     />
-    <InfoBar severity="error" :open="Boolean(job.error)" :message="job.error ?? ''" />
-    <ul v-if="job.warnings.length" class="caption text-secondary message warnings">
-      <li v-for="(warning, index) in job.warnings" :key="index">{{ warning }}</li>
+    <p class="caption text-secondary">
+      {{ job.filename }} · {{ job.downloadTool }}
+    </p>
+    <p v-if="job.packagePath" class="caption">
+      {{ t("savedPackage") }} · {{ job.packagePath }}
+    </p>
+    <p v-if="job.archivePath" class="caption">
+      {{ t("savedArchive") }} · {{ job.archivePath }}
+    </p>
+    <InfoBar
+      v-if="
+        job.state === 'done' &&
+        job.packagePath &&
+        !job.instances.length &&
+        !job.warnings.length
+      "
+      severity="info"
+      :message="t('noRegistration')"
+    />
+    <InfoBar
+      severity="error"
+      :open="Boolean(job.error)"
+      :message="job.error ?? ''"
+    />
+    <ul
+      v-if="job.warnings.length"
+      class="caption text-secondary message warnings"
+    >
+      <li v-for="(warning, index) in job.warnings" :key="index">
+        {{ warning }}
+      </li>
     </ul>
     <div v-if="job.instances.length" class="instances">
       <button
@@ -92,6 +155,7 @@ const detail = computed(() => {
 
 <style scoped>
 .job {
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
