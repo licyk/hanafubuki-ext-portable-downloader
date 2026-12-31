@@ -6,6 +6,7 @@ export type Channel = "nightly" | "stable";
 export type Compatibility = "supported" | "unsupported" | "unknown";
 export type JobState =
   | "queued"
+  | "paused"
   | "downloading"
   | "extracting"
   | "registering"

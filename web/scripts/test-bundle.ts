@@ -1,0 +1,18 @@
+import * as vue from "vue";
+import { strict as assert } from "node:assert";
+const source = await Bun.file("../dist/index.js").text();
+assert.ok(!/^\s*import\s/m.test(source));
+assert.ok(source.includes("__hanafubukiRuntime"));
+assert.ok(source.length < 150_000);
+const stub = vue.defineComponent({ setup: () => () => null });
+const g=globalThis as any;
+g.__hanafubukiRuntime={vue,ui:Object.fromEntries(["BaseInput","BaseTabs","EmptyState","FormField","InfoBar","PathInput","RefreshButton","BaseDropdown","StatusBadge","Tooltip","ProgressBar","SettingsGroup","SettingsRow"].map(name=>[name,stub]))};
+g.document={documentElement:{lang:"zh"}};
+g.MutationObserver=class{observe(){} disconnect(){}};
+const mod=await import(new URL("../../dist/index.js",import.meta.url).href);
+const pages:any[]=[],slots:any[]=[],callbacks:any[]=[];
+const api={contribute:{page(p:unknown){pages.push(p);return{dispose(){}}},slot(s:unknown){slots.push(s);return{dispose(){}}}},onDispose(f:unknown){callbacks.push(f)}};
+await mod.default.activate(api);
+assert.equal(pages[0].id,"downloader");assert.equal(pages[0].home,true);assert.equal(pages[0].titleBar,false);assert.equal(slots[0].slot,"settings:sections");
+for(const cb of callbacks)await cb();
+console.log("Native ESM loads with shared host Vue; home and settings contributions verified.");

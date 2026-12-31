@@ -1,0 +1,31 @@
+name: Publish extension
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: oven-sh/setup-bun@v2
+      - name: Validate release tag
+        if: github.event_name == 'push'
+        run: python -c 'import json, os; m=json.load(open("extension.json")); assert os.environ["GITHUB_REF_NAME"] == "v" + m["version"]'
+      - run: npm ci --no-audit --no-fund
+        working-directory: web
+      - run: bun run check && bun run test && bun run build && bun run test:bundle
+        working-directory: web
+      - run: python -m pip install pytest jsonschema
+      - run: python -m pytest -q tests/test_package.py
+      - run: python scripts/package.py
+      - name: Publish archive and update feed
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes dist/*.zip dist/latest.json

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BaseDropdown, FormField, type StatusTone, StatusBadge, Tooltip } from "@hanafubuki/extension-sdk/ui";
+import { BaseDropdown, FormField, StatusBadge, Tooltip } from "../nativeUi";
 import { computed, ref, watch } from "vue";
 import { formatBuildDate, formatBytes } from "../format";
 import type { MessageKey, Translate } from "../i18n";
@@ -42,7 +42,7 @@ const options = computed(() =>
   })),
 );
 
-const TONES: Record<Compatibility, StatusTone> = {
+const TONES: Record<Compatibility, string> = {
   supported: "success",
   unsupported: "warning",
   unknown: "neutral",

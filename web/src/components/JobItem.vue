@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { InfoBar, ProgressBar } from "@hanafubuki/extension-sdk/ui";
+import { InfoBar, ProgressBar } from "../nativeUi";
 import { computed } from "vue";
 import { formatBuildDate, formatBytes, formatPercent, formatSpeed } from "../format";
 import type { MessageKey, Translate } from "../i18n";
@@ -9,6 +9,9 @@ const props = defineProps<{ job: Job; t: Translate }>();
 
 const emit = defineEmits<{
   cancel: [jobId: string];
+  pause: [jobId: string];
+  resume: [jobId: string];
+  retry: [jobId: string];
   remove: [jobId: string];
   open: [instanceId: string];
 }>();
@@ -53,6 +56,9 @@ const detail = computed(() => {
           <template v-if="detail"> · {{ detail }}</template>
         </p>
       </div>
+      <button v-if="job.state === 'downloading' || job.state === 'queued'" type="button" class="btn btn-sm" :disabled="job.cancelling" @click="emit('pause', job.id)">{{ t("pause") }}</button>
+      <button v-if="job.state === 'paused'" type="button" class="btn btn-sm" @click="emit('resume', job.id)">{{ t("resume") }}</button>
+      <button v-if="job.state === 'failed' || job.state === 'cancelled'" type="button" class="btn btn-sm" @click="emit('retry', job.id)">{{ t("retry") }}</button>
       <button
         v-if="!finished"
         type="button"

@@ -5,11 +5,11 @@ import {
   EmptyState,
   FormField,
   InfoBar,
-  PathInput,
+
   RefreshButton,
-  useUiStrings,
-} from "@hanafubuki/extension-sdk/ui";
-import { computed, onMounted, ref, watch } from "vue";
+} from "./nativeUi";
+import { type ExtensionApi } from "@hanafubuki/extension-sdk";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import JobItem from "./components/JobItem.vue";
 import PackageCard from "./components/PackageCard.vue";
 import { useDownloader } from "./downloader";
@@ -18,8 +18,9 @@ import { useLastMessage } from "./held";
 import { type MessageKey, pickLocale, translator } from "./i18n";
 import { type Channel, filterPackages, isFinished, isQueued, type Source, sortPackages } from "./model";
 
-const downloader = useDownloader();
-const uiStrings = useUiStrings();
+const props = defineProps<{ api: ExtensionApi }>();
+const downloader = useDownloader(props.api);
+
 const { state, packages, packagesLoaded, source, channel, error, jobs } = downloader;
 
 // The frame client sets the root's `lang` to the application's language.
@@ -27,7 +28,7 @@ const locale = computed(() =>
   pickLocale(downloader.locale.value ?? state.value?.locale, navigator.language),
 );
 const t = computed(() => translator(locale.value));
-watch(t, (translate) => (document.title = translate("title")), { immediate: true });
+
 
 const query = ref("");
 const folder = ref("");
@@ -97,6 +98,8 @@ function editFolder(value: string | null) {
   folderEdited = true;
 }
 
+async function browseFolder() { const selected = await props.api.ui.pickDirectory(t.value("chooseTitle"), folder.value); if (selected) editFolder(selected); }
+
 function download(key: string, filename: string) {
   void downloader.enqueue({
     key,
@@ -108,10 +111,11 @@ function download(key: string, filename: string) {
 }
 
 onMounted(downloader.start);
+onUnmounted(downloader.stop);
 </script>
 
 <template>
-  <main class="page">
+  <main class="page hf-portable-downloader">
     <header class="header">
       <div class="titles">
         <h1>{{ t("title") }}</h1>
@@ -129,12 +133,13 @@ onMounted(downloader.start);
     <section class="surface-card options" :aria-label="t('folder')">
       <FormField class="folder" :label="t('folder')" :hint="t('folderHelp')">
         <template #default="{ controlId }">
-          <PathInput
+          <BaseInput
             :id="controlId"
             :model-value="folder"
-            :browse-label="uiStrings.t('common.actions.browseDirectory')"
+
             @update:model-value="editFolder"
           />
+          <button type="button" class="btn btn-sm" @click="browseFolder">{{ t('chooseTitle') }}</button>
         </template>
       </FormField>
       <div class="checks">
@@ -242,6 +247,9 @@ onMounted(downloader.start);
             :job="job"
             :t="t"
             @cancel="downloader.cancel"
+            @pause="downloader.pause"
+            @resume="downloader.resume"
+            @retry="downloader.retry"
             @remove="downloader.remove"
             @open="downloader.openInstance"
           />

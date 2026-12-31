@@ -1,0 +1,31 @@
+{
+  "$schema": "./web/node_modules/@hanafubuki/extension-sdk/schemas/extension.schema.json",
+  "id": "io.github.licyk.portable-downloader",
+  "name": {
+    "en": "Portable package downloader",
+    "zh": "整合包下载器"
+  },
+  "version": "0.5.0",
+  "author": "licyk",
+  "license": "GPL-3.0-only",
+  "description": {
+    "en": "Download, extract and register sd-webui-all-in-one portable packages.",
+    "zh": "下载、解压并注册 sd-webui-all-in-one 整合包。"
+  },
+  "engines": {
+    "hanafubuki": ">=0.5.0"
+  },
+  "frontend": {
+    "entry": "dist/index.js",
+    "style": "dist/style.css"
+  },
+  "backend": {
+    "runtime": "python",
+    "entry": "backend/main.py",
+    "requirements": "requirements.txt",
+    "sdWebuiAllInOne": true
+  },
+  "update": {
+    "url": "https://github.com/licyk/hanafubuki-ext-portable-downloader/releases/latest/download/latest.json"
+  }
+}
