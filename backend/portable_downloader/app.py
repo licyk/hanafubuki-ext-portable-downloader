@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
-from hanafubuki_extension import INVALID_PARAMS, Handler, Host, RpcError
+from hanafubuki_sdk import HostClient
 
 from . import gpu
 from .archive import needs_sevenzip
@@ -21,6 +23,7 @@ from .catalog import (
     fetch_document,
     parse_catalog,
 )
+from .errors import INVALID_PARAMS, RpcError
 from .jobs import ACTIVE, Job, JobQueue
 from .pipeline import JobRunner, Registration
 from .settings import CHANNELS, SOURCES, Settings
@@ -57,7 +60,7 @@ _TEXT = {
 }
 
 
-class Backend(Handler):
+class Backend:
     """The portable downloader's backend."""
 
     def __init__(
@@ -80,7 +83,7 @@ class Backend(Handler):
         self._fetch = fetch
         self._detect_gpu = detect_gpu
         self._lock = threading.Lock()
-        self._host: Host | None = None
+        self._host: HostClient | None = None
         self._data_path: Path | None = None
         self._sevenzip = sevenzip or SevenZip(self._tools_dir, platform_download())
         self._platform = "linux"
@@ -96,60 +99,54 @@ class Backend(Handler):
         self._revision = 0
         self._refreshing = False
         self._progress_open: set[str] = set()
+        self._closed = threading.Event()
+        self.changed = threading.Condition()
+        self.revision = 0
         self._announced: set[str] = set()
         self._throttle = Throttle(_PUSH_INTERVAL, self._publish)
         self._queue = JobQueue(JobRunner(self._register, self._sevenzip), self._throttle.poke)
 
     # --- Hooks -------------------------------------------------------------------------
 
-    def activate(self, host: Host) -> None:
+    def activate(self, host: HostClient) -> None:
         """Reads the platform and settings, loads the cached list and starts fetching it."""
         self._host = host
         self._read_info(host)
-        values = (host.call("settings.get") or {}).get("values")
-        self._settings = Settings.from_values(values if isinstance(values, dict) else {})
-        host.call("events.subscribe", {"topics": ["settings"]})
-        self._data_path = _data_dir(host)
+        self.reload_settings()
+        self._data_path = Path(host.data_dir)
         self._cache = CatalogCache(self._data_path)
         cached = self._cache.load()
         if cached is not None:
             self._catalog, self._catalog_status, self._from_cache = cached, "ready", True
             self._revision += 1
         threading.Thread(target=self._prepare, name="prepare", daemon=True).start()
+        threading.Thread(target=self._watch_settings, name="settings", daemon=True).start()
 
-    def deactivate(self, host: Host) -> None:
+    def deactivate(self, host: HostClient) -> None:
         """Cancels the running download; the backend is stopping."""
         self._stop()
 
-    def shutdown(self, host: Host) -> None:
+    def shutdown(self, host: HostClient) -> None:
         """Cancels the running download (when ``deactivate`` was not called)."""
         self._stop()
 
-    def notification(self, host: Host, method: str, params: Any) -> None:
-        """Follows the settings as the Extensions page writes them (on the loop's thread)."""
-        if method != "event" or not isinstance(params, dict) or params.get("topic") != "settings":
+    def reload_settings(self) -> None:
+        if self._host is None:
             return
-        data = params.get("data")
-        values = data.get("values") if isinstance(data, dict) else None
+        values = self._host.get_settings()
+        settings = Settings.from_values(values if isinstance(values, dict) else {})
         with self._lock:
-            self._settings = Settings.from_values(values if isinstance(values, dict) else {})
-        self._throttle.poke()
+            changed = self._settings != settings
+            self._settings = settings
+        if changed:
+            self._throttle.poke()
 
-    # --- Its UI ------------------------------------------------------------------------
-
-    def ui_state(self, host: Host, context: dict[str, Any]) -> Any:
-        """The page's state: settings, GPU, the catalog's status and the jobs."""
-        return self.state()
-
-    def ui_call(self, host: Host, action: str, args: Any, context: dict[str, Any]) -> Any:
-        """The page's actions, for a window that calls them through the UI service."""
-        return self.dispatch(action, args)
-
-    def frame_call(
-        self, host: Host, frame: str, method: str, params: Any, context: dict[str, Any]
-    ) -> Any:
-        """The page's actions, as its frame client's ``call`` sends them."""
-        return self.dispatch(method, params)
+    def _watch_settings(self) -> None:
+        while not self._closed.wait(2):
+            try:
+                self.reload_settings()
+            except Exception:  # noqa: BLE001 - host reconnect is retried
+                logging.warning("Could not reconcile portable downloader settings")
 
     def state(self) -> dict[str, Any]:
         """The whole state; cheap, since the host asks for it on every push."""
@@ -186,6 +183,12 @@ class Backend(Handler):
             return {}
         if action == "enqueue":
             return self._enqueue(args)
+        if action == "pause":
+            return {"paused": self._queue.pause(_required_text(args, "jobId"))}
+        if action == "resume":
+            return {"resumed": self._queue.resume(_required_text(args, "jobId"))}
+        if action == "retry":
+            return {"retried": self._queue.retry(_required_text(args, "jobId"))}
         if action == "cancel":
             return {"cancelled": self._queue.cancel(_required_text(args, "jobId"))}
         if action == "remove":
@@ -249,14 +252,15 @@ class Backend(Handler):
 
     # --- Background work ---------------------------------------------------------------
 
-    def _read_info(self, host: Host) -> None:
+    def _read_info(self, host: HostClient) -> None:
         # Read again at each refresh: `instancesDir` follows the application's setting.
-        info = host.call("host.info") or {}
-        instances_dir = info.get("instancesDir")
+        info = host.host_info() or {}
+        prefs = info.get("preferences") or {}
+        instances_dir = prefs.get("instancesDir")
         with self._lock:
             self._platform = str(info.get("platform") or self._platform)
             self._instances_dir = instances_dir if isinstance(instances_dir, str) else None
-            self._locale = _locale(info.get("locale") or host.initialize_params.get("locale"))
+            self._locale = _locale(prefs.get("locale"))
 
     def _prepare(self) -> None:
         detected = self._detect_gpu(self._platform)
@@ -281,7 +285,7 @@ class Backend(Handler):
             with self._lock:
                 self._catalog, self._from_cache, self._catalog_error = catalog, False, None
                 self._revision += 1
-        except (CatalogError, RpcError) as error:
+        except (CatalogError, RuntimeError, OSError) as error:
             with self._lock:
                 self._catalog_error = str(error)
         finally:
@@ -308,26 +312,46 @@ class Backend(Handler):
         if host is None:
             return Registration()
         try:
-            answer = host.call("instances.scan", {"path": str(path)}) or {}
-        except RpcError as error:
-            return Registration(warnings=[self._text("notRegistered", error=error.message)])
-        attached = [item for item in answer.get("attached") or [] if isinstance(item, str)]
-        warnings = [_warning(item) for item in answer.get("warnings") or []]
-        if not attached and not warnings:
-            warnings.append(self._text("noInstance"))
-        instances = [
-            {"id": instance, "name": self._instance_name(instance)} for instance in attached
-        ]
-        return Registration(instances=instances, warnings=[w for w in warnings if w])
+            answer = host.instances_scan({"roots": [str(path)]}) or {}
+            warnings = [
+                _warning(item)
+                for item in answer.get("results", [])
+                if not isinstance(item, dict) or item.get("kind") != "attached"
+            ]
+            if answer.get("status") in ("failed", "cancelled"):
+                raise RuntimeError(answer.get("error") or self._text("noInstance"))
+            found = self._scoped_instances(path)
+            # The v2 scan starts asynchronously. Its Bridge exposes no operation
+            # query; poll only instances whose actual root lies within this package.
+            deadline = time.monotonic() + 30
+            while not found and answer.get("status") == "running" and time.monotonic() < deadline:
+                if self._closed.wait(0.5):
+                    break
+                found = self._scoped_instances(path)
+            if not found and not any(warnings):
+                warnings.append(self._text("noInstance"))
+            return Registration(instances=found, warnings=[w for w in warnings if w])
+        except (RuntimeError, OSError) as error:
+            return Registration(warnings=[self._text("notRegistered", error=str(error))])
 
-    def _instance_name(self, instance_id: str) -> str:
+    def _scoped_instances(self, root: Path) -> list[dict[str, str]]:
         host = self._host
-        try:
-            answer = host.call("instances.get", {"id": instance_id}) if host else None
-        except RpcError:
-            return instance_id
-        name = answer.get("name") if isinstance(answer, dict) else None
-        return name if isinstance(name, str) and name else instance_id
+        if host is None:
+            return []
+        root = root.resolve()
+        found = []
+        for snapshot in host.instances_list() or []:
+            instance = snapshot.get("instance", {})
+            core = (instance.get("componentPaths") or {}).get("core") or {}
+            paths = [instance.get("installDir"), core.get("path")]
+            if not any(
+                isinstance(p, str) and Path(p).resolve().is_relative_to(root) for p in paths
+            ):
+                continue
+            identity = instance.get("id")
+            if isinstance(identity, str) and identity:
+                found.append({"id": identity, "name": instance.get("name") or identity})
+        return found
 
     # --- Publishing --------------------------------------------------------------------
 
@@ -336,36 +360,52 @@ class Backend(Handler):
         if host is None:
             return
         state = self.state()
-        try:
-            host.emit_state(state)
-        except RpcError:
-            return
+        with self.changed:
+            self.revision += 1
+            self.changed.notify_all()
         for job in state["jobs"]:
             self._report(host, job)
 
-    def _report(self, host: Host, job: dict[str, Any]) -> None:
+    def _report(self, host: HostClient, job: dict[str, Any]) -> None:
         job_id, name, state = job["id"], job["displayName"], job["state"]
-        progress: dict[str, Any] | None = None
-        if state in ACTIVE:
-            self._progress_open.add(job_id)
+        task_id = f"portable-downloader-{job_id}"
+        if state in ACTIVE or state in ("queued", "paused"):
+            title = self._text(state, name=name) if state in ACTIVE else name
+            if job_id not in self._progress_open:
+                if not self._call(
+                    host, "tasks.begin", {"id": task_id, "title": name, "message": title}
+                ):
+                    return
+                self._progress_open.add(job_id)
+                self._announced.discard(job_id)
             done, total = (
                 (job["downloaded"], job["total"])
                 if state == "downloading"
                 else (job["extracted"], job["extractTotal"])
             )
-            progress = {"title": self._text(state, name=name), "completed": done}
+            payload = {"id": task_id, "message": title}
             if total:
-                progress["total"] = total
-        elif job_id in self._progress_open:
-            self._progress_open.discard(job_id)
-            progress = {"title": name, "done": True}
-            if state != "done":
-                progress["error"] = job["error"] or self._text("cancelled")
-        if progress is not None:
-            self._call(host, "ui.progress", {"id": f"job-{job_id}", **progress})
-        if state in ("done", "failed") and job_id not in self._announced:
-            self._announced.add(job_id)
-            self._call(host, "ui.notify", self._notice(job))
+                payload["progress"] = min(1.0, done / total)
+            self._call(host, "tasks.update", payload)
+        elif job_id not in self._announced:
+            if job_id not in self._progress_open:
+                if not self._call(host, "tasks.begin", {"id": task_id, "title": name}):
+                    return
+                self._progress_open.add(job_id)
+            notice = (
+                self._notice(job) if state != "cancelled" else {"message": self._text("cancelled")}
+            )
+            if self._call(
+                host,
+                "tasks.finish",
+                {
+                    "id": task_id,
+                    "status": "completed" if state == "done" else state,
+                    "message": notice["message"],
+                },
+            ):
+                self._progress_open.discard(job_id)
+                self._announced.add(job_id)
 
     def _notice(self, job: dict[str, Any]) -> dict[str, Any]:
         name = job["displayName"]
@@ -382,29 +422,26 @@ class Backend(Handler):
             )
         return {"message": message, "level": "warning" if job["warnings"] else "info"}
 
-    def _call(self, host: Host, method: str, params: dict[str, Any]) -> None:
+    def _call(self, host: HostClient, method: str, params: dict[str, Any]) -> bool:
         try:
             host.call(method, params)
-        except RpcError as error:
-            self._log("warn", f"{method} failed: {error.message}")
+            return True
+        except (RuntimeError, OSError):
+            self._log("warn", f"{method} failed")
+            return False
 
     def _log(self, level: str, message: str) -> None:
-        if self._host is not None:
-            self._host.log(level, message)
+        logging.warning("%s: %s", level, message)
 
     def _text(self, message: str, **values: Any) -> str:
         return _TEXT[self._locale][message].format(**values)
 
     def _stop(self) -> None:
         self._queue.stop()
+        self._closed.set()
+        with self.changed:
+            self.changed.notify_all()
         self._throttle.close()
-
-
-def _data_dir(host: Host) -> Path:
-    data_dir = host.initialize_params.get("dataDir") or os.environ.get("HANAFUBUKI_EXTENSION_DATA")
-    if not isinstance(data_dir, str) or not data_dir:
-        data_dir = (host.call("storage.path") or {}).get("path", "")
-    return Path(data_dir)
 
 
 def _locale(value: Any) -> str:

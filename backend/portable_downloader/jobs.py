@@ -9,7 +9,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from hanafubuki_extension import INVALID_PARAMS, RpcError
+from .errors import INVALID_PARAMS, RpcError
 
 ACTIVE = ("downloading", "extracting", "registering")
 FINISHED = ("done", "failed", "cancelled")
@@ -49,6 +49,7 @@ class Job:
     warnings: list[str] = field(default_factory=list)
     error: str | None = None
     cancel: threading.Event = field(default_factory=threading.Event, repr=False)
+    pausing: bool = False
 
     def to_json(self) -> dict[str, Any]:
         """The job as the page reads it."""
@@ -65,7 +66,7 @@ class Job:
             "autoExtract": self.auto_extract,
             "deleteArchive": self.delete_archive,
             "state": self.state,
-            "cancelling": self.cancel.is_set() and self.state not in FINISHED,
+            "cancelling": self.cancel.is_set() and self.state not in (*FINISHED, "paused"),
             "downloaded": self.downloaded,
             "total": self.total,
             "speed": round(self.speed),
@@ -155,8 +156,61 @@ class JobQueue:
             if job is None or job.state in FINISHED:
                 return False
             job.cancel.set()
-            if job.state == "queued":
+            job.pausing = False
+            if job.state in ("queued", "paused"):
                 job.state = "cancelled"
+        self._on_change()
+        return True
+
+    def pause(self, job_id: str) -> bool:
+        """Pause only a queued or downloading job; never interrupt extraction."""
+        with self._condition:
+            job = next((job for job in self._jobs if job.id == job_id), None)
+            if job is None or job.state not in ("queued", "downloading") or job.cancel.is_set():
+                return False
+            if job.state == "queued":
+                job.state = "paused"
+            else:
+                job.pausing = True
+                job.cancel.set()
+        self._on_change()
+        return True
+
+    def resume(self, job_id: str) -> bool:
+        with self._condition:
+            job = next((job for job in self._jobs if job.id == job_id), None)
+            if job is None or job.state != "paused" or self._stopped:
+                return False
+            job.cancel.clear()
+            job.pausing = False
+            job.state = "queued"
+            self._condition.notify_all()
+        self._on_change()
+        return True
+
+    def retry(self, job_id: str) -> bool:
+        with self._condition:
+            job = next((job for job in self._jobs if job.id == job_id), None)
+            if job is None or job.state not in ("failed", "cancelled") or self._stopped:
+                return False
+            if any(
+                other is not job
+                and other.filename == job.filename
+                and other.folder == job.folder
+                and other.state not in FINISHED
+                for other in self._jobs
+            ):
+                return False
+            job.cancel.clear()
+            job.pausing = False
+            job.state = "queued"
+            job.error = None
+            job.warnings = []
+            job.instances = []
+            job.downloaded = job.extracted = 0
+            job.speed = 0
+            job.total = job.extract_total = None
+            self._condition.notify_all()
         self._on_change()
         return True
 
@@ -181,7 +235,8 @@ class JobQueue:
             for job in self._jobs:
                 if job.state not in FINISHED:
                     job.cancel.set()
-                    if job.state == "queued":
+                    job.pausing = False
+                    if job.state in ("queued", "paused"):
                         job.state = "cancelled"
             self._condition.notify_all()
 
@@ -202,10 +257,10 @@ class JobQueue:
             try:
                 self._runner(job, self)
             except JobCancelled:
-                self.update(job, state="cancelled", speed=0.0)
+                self.update(job, state="paused" if job.pausing else "cancelled", speed=0.0)
             except Exception as error:  # noqa: BLE001 - a job's failure is reported, never raised
                 if job.cancel.is_set():
-                    self.update(job, state="cancelled", speed=0.0)
+                    self.update(job, state="paused" if job.pausing else "cancelled", speed=0.0)
                 else:
                     self.update(job, state="failed", speed=0.0, error=_reason(error))
 

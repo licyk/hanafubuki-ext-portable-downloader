@@ -51,6 +51,8 @@ class JobRunner:
         # Before the package's download, which a missing 7-Zip would waste.
         sevenzip = self._find_sevenzip(job)
         archive = self._download(job, queue, folder)
+        if job.cancel.is_set():
+            raise JobCancelled()
         if not job.auto_extract:
             queue.update(job, state="done")
             return

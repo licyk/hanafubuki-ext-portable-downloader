@@ -21,7 +21,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from hanafubuki_extension import METHOD_NOT_FOUND, RpcError
+from portable_downloader.errors import RpcError
+
+METHOD_NOT_FOUND = -32601
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TOP_DIR = "comfyui_cuda-licyk-linux-20261109"
@@ -247,7 +249,8 @@ class FakeHost:
         self.calls: list[tuple[str, Any]] = []
         self.states: list[Any] = []
         self.lock = threading.Lock()
-        self.initialize_params: dict[str, Any] = {"dataDir": str(data_dir), "locale": "en"}
+        self.data_dir = str(data_dir)
+        self.scan_root = None
         self.answers: dict[str, Any] = {
             "host.info": {
                 "version": "0.4.16",
@@ -265,12 +268,44 @@ class FakeHost:
         }
         self.answers.update(answers)
 
+    def host_info(self):
+        info = self.call("host.info")
+        return {
+            **info,
+            "preferences": {"locale": info["locale"], "instancesDir": info["instancesDir"]},
+        }
+
+    def get_settings(self):
+        return self.call("settings.get")["values"]
+
+    def instances_scan(self, request):
+        self.scan_root = request["roots"][0]
+        answer = self.call("instances.scan", request)
+        return {"status": "completed", "results": answer.get("warnings", [])}
+
+    def instances_list(self):
+        answer = self.answers["instances.scan"]
+        if not isinstance(answer, dict):
+            return []
+        return [
+            {
+                "instance": {
+                    "id": i,
+                    "name": self.answers["instances.get"]["name"],
+                    "componentPaths": {"core": {"path": self.scan_root}},
+                }
+            }
+            for i in answer.get("attached", [])
+        ]
+
     def call(self, method: str, params: Any = None) -> Any:
         with self.lock:
             self.calls.append((method, params))
+        if method.startswith("tasks."):
+            return {}
         answer = self.answers.get(method, RpcError(METHOD_NOT_FOUND, f"no method {method}"))
         if isinstance(answer, Exception):
-            raise answer
+            raise RuntimeError(str(answer))
         return answer(params) if callable(answer) else answer
 
     def notify(self, method: str, params: Any = None) -> None:

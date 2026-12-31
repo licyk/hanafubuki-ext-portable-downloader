@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from hanafubuki_extension import INVALID_PARAMS, PERMISSION_DENIED, Host, RpcError
+from hanafubuki_sdk import HostClient as Host
 from portable_downloader.app import Backend
+from portable_downloader.errors import INVALID_PARAMS, RpcError
 from portable_downloader.gpu import GpuInfo
 from portable_downloader.sevenzip import Download, SevenZip
 from support import (
@@ -28,6 +29,8 @@ from support import (
     portable_list,
     wait_for,
 )
+
+PERMISSION_DENIED = -32001
 
 NIGHTLY = "comfyui_cuda-licyk-linux-20261109-nightly"
 # The actions answer without the host: they never call it.
@@ -99,17 +102,17 @@ def test_activation_reads_the_host_and_the_state_is_small(
     assert state["gpu"] == {"detected": True, "vendors": ["nvidia"]}
     assert state["catalog"]["updateTime"] == "2026-11-11T01:54:13Z"
     assert state["catalog"]["fromCache"] is False
-    assert host.called("events.subscribe") == [{"topics": ["settings"]}]
+    assert host.called("settings.get")
     assert (tmp_path / "data" / "portable_list.json").is_file()
     assert len(json.dumps(state)) < 4096
-    wait_for(lambda: host.states)
+    wait_for(lambda: backend.revision)
 
 
 def test_packages_are_this_platforms_without_urls(tmp_path: Path, http_server: HttpServer) -> None:
     _serve_package(http_server, tmp_path)
     backend, _ = _start(tmp_path, http_server)
 
-    answer = backend.frame_call(NO_HOST, "downloader", "packages", {"source": "huggingface"}, {})
+    answer = backend.dispatch("packages", {"source": "huggingface"})
 
     assert answer["source"] == "huggingface"
     (package,) = answer["packages"]
@@ -143,20 +146,10 @@ def test_settings_events_change_what_the_page_sees(tmp_path: Path, http_server: 
     _serve_package(http_server, tmp_path)
     backend, host = _start(tmp_path, http_server)
 
-    backend.notification(
-        cast(Host, host),
-        "event",
-        {
-            "topic": "settings",
-            "data": {
-                "values": {
-                    "source": "huggingface",
-                    "defaultFolder": "/srv/ai",
-                    "autoExtract": "yes",
-                }
-            },
-        },
-    )
+    host.answers["settings.get"] = {
+        "values": {"source": "huggingface", "defaultFolder": "/srv/ai", "autoExtract": "yes"}
+    }
+    backend.reload_settings()
 
     settings = backend.state()["settings"]
     assert settings["source"] == "huggingface"
@@ -171,7 +164,7 @@ def test_settings_events_change_what_the_page_sees(tmp_path: Path, http_server: 
         ({"filename": "x"}, "`key` is required"),
         ({"key": "comfyui_cuda", "filename": "x", "folder": "relative/dir"}, "absolute"),
         (
-            {"key": "comfyui_cuda", "filename": "nope.tar.gz", "folder": "/tmp"},
+            {"key": "comfyui_cuda", "filename": "nope.tar.gz", "folder": str(Path.cwd().anchor)},
             "has no nope.tar.gz",
         ),
         ({"key": "comfyui_cuda", "filename": "x", "channel": "beta"}, "`channel` is one of"),
@@ -275,7 +268,7 @@ def test_an_unknown_action_is_invalid(tmp_path: Path, http_server: HttpServer) -
     backend, _ = _start(tmp_path, http_server)
 
     with pytest.raises(RpcError) as failure:
-        backend.ui_call(NO_HOST, "format-disk", {}, {})
+        backend.dispatch("format-disk", {})
 
     assert failure.value.code == INVALID_PARAMS
 
@@ -312,18 +305,13 @@ def test_a_job_downloads_extracts_and_registers(
     assert (package / "core" / "nodes.py").is_file()
     assert not (folder / filename).exists()
     assert sorted(path.name for path in folder.iterdir()) == [TOP_DIR]
-    assert host.called("instances.scan") == [{"path": str(package)}]
+    assert host.called("instances.scan") == [{"roots": [str(package)]}]
     assert done["instances"] == [{"id": "inst-1", "name": "ComfyUI"}]
     total = sum(len(data) for data in portable_files().values())
     assert done["extracted"] == total == done["extractTotal"]
-    wait_for(
-        lambda: any(state["jobs"] and state["jobs"][-1]["state"] == "done" for state in host.states)
-    )
-    progress = wait_for(lambda: [p for p in host.called("ui.progress") if p.get("done")])
-    assert progress[-1]["id"] == f"job-{job['id']}"
-    assert "error" not in progress[-1]
-    notices = wait_for(lambda: host.called("ui.notify"))
-    assert notices[-1]["level"] == "info"
+    progress = wait_for(lambda: host.called("tasks.finish"))
+    assert progress[-1]["id"] == f"portable-downloader-{job['id']}"
+    assert progress[-1]["status"] == "completed"
 
 
 def test_without_auto_extract_the_archive_is_kept_and_nothing_registered(
@@ -369,8 +357,8 @@ def test_a_refused_registration_leaves_the_package_with_a_warning(
     assert done["instances"] == []
     assert "registerInstances is not granted" in done["warnings"][0]
     assert (tmp_path / "out" / TOP_DIR / "core").is_dir()
-    notice = wait_for(lambda: host.called("ui.notify"))[-1]
-    assert notice["level"] == "warning"
+    notice = wait_for(lambda: host.called("tasks.finish"))[-1]
+    assert notice["status"] == "completed"
 
 
 def test_scan_warnings_are_read_tolerantly(tmp_path: Path, http_server: HttpServer) -> None:
@@ -416,14 +404,9 @@ def test_a_missing_file_fails_the_job(tmp_path: Path, http_server: HttpServer) -
 
     assert done["state"] == "failed"
     assert done["error"]
-    notice = wait_for(lambda: host.called("ui.notify"))[-1]
-    assert notice["level"] == "error"
-    # A job that failed before a push showed it never opened a Task Center entry;
-    # one that did closes it with the reason.
-    reports = [p for p in host.called("ui.progress") if p["id"] == f"job-{job['id']}"]
-    if reports:
-        assert reports[-1]["done"] is True
-        assert reports[-1]["error"] == done["error"]
+    notice = wait_for(lambda: host.called("tasks.finish"))[-1]
+    assert notice["status"] == "failed"
+    assert done["error"] in notice["message"]
 
 
 @pytest.mark.parametrize("tool", ["requests", "aria2"])

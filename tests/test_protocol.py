@@ -1,197 +1,144 @@
-"""The backend as the application runs it: ``backend/main.py`` over stdin and stdout.
-
-The test plays the application: it answers the backend's host calls, and checks that
-every byte on stdout is a protocol frame, through a real download, extraction (in
-the child process) and registration.
-"""
+"""Exercise the v2 HTTP entrypoint with the official SDK and a synthetic archive."""
 
 from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import threading
-import zipfile
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
 
-from pykardia.hmr import GuestCommand, GuestProcess, ProcessGuest, Spawner
-from pykardia.hmr.guest import CallControl, Export, GuestHost
-from support import (
-    TOP_DIR,
-    HttpServer,
-    entry,
-    make_tar_gz,
-    portable_files,
-    portable_list,
-    wait_for,
-)
-
-from scripts.package import build
+import requests
+from support import TOP_DIR, entry, make_tar_gz, portable_files, portable_list, wait_for
 
 
-class BackendProcess(Spawner):
-    def __init__(self, process: subprocess.Popen[bytes]) -> None:
-        self.process = process
-
-    def spawn(self, command: GuestCommand) -> GuestProcess:
-        return GuestProcess.from_child(self.process)
-
-
-class Application(GuestHost):
-    """A real Kardia host serving the application's extension methods."""
-
-    def __init__(self, process: subprocess.Popen[bytes], answers: dict[str, Any]) -> None:
-        super().__init__(None, None)
-        self.answers = answers
-        self.requests: list[tuple[str, Any]] = []
-        self.lock = threading.Lock()
-        self.guest = ProcessGuest(
-            GuestCommand(""), BackendProcess(process), timeout=15
-        ).instantiate(self)
-
-    def provide(self, key: str, value: Any) -> None:
-        assert key == "extension"
-
-    def invoke(self, key: str, method: str, args: Any) -> Any:
-        assert key == "hanafubuki.host"
-        if method == "$notify":
-            method, args = args["method"], args["params"]
-        with self.lock:
-            self.requests.append((method, args))
-        return {"result": self.answers.get(method, {})}
-
-    def call(self, method: str, params: Any = None) -> Any:
-        payload = {"key": "extension", "method": method, "args": params or {}}
-        reply = json.loads(
-            self.guest.call(Export.CALL, json.dumps(payload).encode(), CallControl())
-        )
-        assert "result" in reply, reply
-        return reply["result"]
-
-    def pushed(self) -> list[Any]:
-        return [params["state"] for params in self.requested("ui.emit")]
-
-    def requested(self, method: str) -> list[Any]:
-        with self.lock:
-            return [params for name, params in self.requests if name == method]
-
-
-def test_the_backend_speaks_the_protocol_through_a_whole_job(
-    tmp_path: Path, http_server: HttpServer
-) -> None:
-    filename = "comfyui_cuda-licyk-linux-20261109-nightly.tar.gz"
+def test_backend_end_to_end(tmp_path, http_server):
+    filename = "comfyui_cuda-test.tar.gz"
     url = http_server.serve(f"/files/{filename}", make_tar_gz(portable_files()))
     list_url = http_server.serve(
-        "/portable_list.json",
-        json.dumps(portable_list({"nightly": [entry(filename, url)]})).encode(),
+        "/list", json.dumps(portable_list({"nightly": [entry(filename, url)]})).encode()
     )
-    data_dir, folder = tmp_path / "data", tmp_path / "packages"
-    tool = "aria2" if shutil.which("aria2c") else "requests"
+    folder = tmp_path / "packages"
+    calls = []
+    state = {"registered": False, "settings": {"downloadTool": "requests"}}
+    token = "fixture-only-token"
+
+    class Bridge(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            assert self.path == "/v1/call"
+            assert self.headers["Authorization"] == f"Bearer {token}"
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            method, payload = body["method"], body["payload"]
+            calls.append((method, payload))
+            if method == "host.info":
+                result = {
+                    "platform": "linux",
+                    "preferences": {"locale": "zh", "instancesDir": str(folder)},
+                }
+            elif method == "extensions.settings.get":
+                result = state["settings"]
+            elif method == "instances.scan":
+                assert payload == {"roots": [str(folder / TOP_DIR)]}
+                state["registered"] = True
+                result = {"operationId": "scan-1", "status": "running", "results": []}
+            elif method == "instances.list":
+                result = [
+                    {
+                        "instance": {
+                            "id": "unrelated",
+                            "name": "unrelated",
+                            "installDir": str(tmp_path / "unrelated"),
+                        }
+                    }
+                ]
+                if state["registered"]:
+                    result.append(
+                        {
+                            "instance": {
+                                "id": "fixture",
+                                "name": "Fixture",
+                                "installDir": str(folder / TOP_DIR),
+                            }
+                        }
+                    )
+            else:
+                assert method.startswith("tasks.")
+                result = {}
+            raw = json.dumps({"result": result}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    bridge = ThreadingHTTPServer(("127.0.0.1", 0), Bridge)
+    thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+    thread.start()
+    import socket
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
     env = {
-        "PATH": os.environ.get("PATH", ""),
-        "HOME": str(tmp_path),
-        "PYTHONPATH": os.environ.get("PYTHONPATH", ""),
-        "PYTHONUNBUFFERED": "1",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "HANAFUBUKI_EXTENSION_ID": "io.github.licyk.portable-downloader",
-        "HANAFUBUKI_EXTENSION_DATA": str(data_dir),
+        **os.environ,
+        "HANAFUBUKI_EXT_ID": "io.github.licyk.portable-downloader",
+        "HANAFUBUKI_EXT_PORT": str(port),
+        "HANAFUBUKI_EXT_DATA": str(tmp_path / "data"),
+        "HANAFUBUKI_HOST_TOKEN": token,
+        "HANAFUBUKI_HOST_URL": f"http://127.0.0.1:{bridge.server_port}",
         "PORTABLE_DOWNLOADER_LIST_URLS": list_url,
     }
-    package = tmp_path / "installed"
-    with zipfile.ZipFile(build(tmp_path)) as archive:
-        archive.extractall(package)
-    stderr = (tmp_path / "backend.log").open("wb")
-    process = subprocess.Popen(
-        [sys.executable, str(package / "backend" / "main.py")],
-        cwd=package,
-        env=env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=stderr,
-    )
-    app = Application(
-        process,
-        {
-            "host.info": {
-                "version": "0.4.16",
-                "protocolVersion": 2,
-                "locale": "zh",
-                "platform": "linux",
-                "instancesDir": str(folder),
-            },
-            "settings.get": {"values": {"downloadTool": tool}},
-            "events.subscribe": {"topics": ["settings"]},
-            "instances.scan": {"attached": ["comfyui-1"], "warnings": []},
-            "instances.get": {"id": "comfyui-1", "name": "ComfyUI 1"},
-        },
-    )
-    try:
-        meta = json.loads(app.guest.call(Export.META, b"", CallControl()))
-        assert meta["plugin"]["provide"] == ["extension"]
-        assert meta["plugin"]["inject"] == ["hanafubuki.host"]
-        app.guest.call(
-            Export.APPLY, b'{"config":{},"imports":{"hanafubuki.host":{}}}', CallControl()
-        )
-        initialized = app.call(
-            "initialize",
-            {
-                "protocolVersion": 2,
-                "extension": {"id": "io.github.licyk.portable-downloader", "version": "0.4.0"},
-                "permissions": {"instances": "read", "registerInstances": True},
-                "host": {"version": "0.4.16"},
-                "dataDir": str(data_dir),
-                "locale": "zh",
-            },
-        )
-        assert initialized["protocolVersion"] == 2
-        assert {"activate", "deactivate", "ui"} <= set(initialized["hooks"])
-        app.call("activate")
-        state = wait_for(
-            lambda: (
-                (s := app.call("ui.state", {"context": {}}))["catalog"]["status"] == "ready" and s
-            )
-        )
-        assert state["locale"] == "zh"
-        assert state["settings"]["defaultFolder"] == str(folder)
+    headers = {"Authorization": f"Bearer {token}"}
 
-        job = app.call(
-            "ui.frame.call",
-            {
-                "frame": "downloader",
-                "method": "enqueue",
-                "params": {"key": "comfyui_cuda", "filename": filename},
-                "context": {},
-            },
+    def get_state():
+        try:
+            return requests.get(base + "/state", headers=headers, timeout=1).json()
+        except requests.RequestException:
+            return {}
+
+    def rpc(method, payload):
+        r = requests.post(
+            base + "/rpc", json={"method": method, "payload": payload}, headers=headers, timeout=3
         )
+        r.raise_for_status()
+        return r.json()["result"]
+
+    root = Path(__file__).resolve().parent.parent
+    process = subprocess.Popen([sys.executable, str(root / "backend/main.py")], env=env, cwd=root)
+    try:
+        wait_for(lambda: get_state().get("catalog", {}).get("status") == "ready")
+        assert requests.get(base + "/state", timeout=3).status_code == 403
+        assert (
+            requests.post(base + "/rpc", json={"method": "jobs.enqueue"}, timeout=3).status_code
+            == 403
+        )
+        with requests.get(base + "/stream", headers=headers, stream=True, timeout=3) as stream:
+            assert next(stream.iter_lines(chunk_size=1)).startswith(b"data: ")
+        job = rpc("jobs.enqueue", {"key": "comfyui_cuda", "filename": filename})
         done = wait_for(
             lambda: next(
                 (
                     j
-                    for s in app.pushed()
-                    for j in s["jobs"]
+                    for j in get_state().get("jobs", [])
                     if j["id"] == job["id"] and j["state"] in ("done", "failed")
                 ),
                 None,
             ),
             timeout=60,
         )
-
         assert done["state"] == "done", done["error"]
-        assert done["instances"] == [{"id": "comfyui-1", "name": "ComfyUI 1"}]
-        assert app.requested("instances.scan") == [{"path": str(folder / TOP_DIR)}]
-        assert wait_for(lambda: app.requested("ui.notify"))[-1]["message"].startswith("ComfyUI")
-        app.guest.emit("event", {"topic": "settings", "data": {"values": {"channel": "stable"}}})
-        wait_for(lambda: app.call("ui.state")["settings"]["channel"] == "stable")
-        app.call("deactivate")
-        assert app.call("shutdown") == {}
-        app.guest.call(Export.DISPOSE, b"", CallControl())
-        assert process.wait(timeout=10) == 0
+        assert done["instances"] == [{"id": "fixture", "name": "Fixture"}]
+        assert (folder / TOP_DIR / "core/main.py").is_file()
+        wait_for(lambda: any(m == "tasks.finish" and p["status"] == "completed" for m, p in calls))
+        state["settings"]["channel"] = "stable"
+        wait_for(lambda: get_state()["settings"]["channel"] == "stable")
     finally:
-        app.guest.close()
-        stderr.close()
-
-    log = (tmp_path / "backend.log").read_text(encoding="utf-8", errors="replace")
-    assert filename in log  # the library's own log lines went to stderr, not the protocol
+        process.terminate()
+        process.wait(timeout=10)
+        bridge.shutdown()
+        bridge.server_close()

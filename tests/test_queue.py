@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from hanafubuki_extension import RpcError
+from portable_downloader.errors import RpcError
 from portable_downloader.jobs import Job, JobCancelled, JobQueue
 from support import wait_for
 
@@ -167,3 +167,21 @@ def test_overlapping_calls_admit_one_download_per_destination() -> None:
         assert len(queue.snapshot()) == 1
     finally:
         queue.stop()
+
+
+def test_pause_resume_and_retry_preserve_queue():
+    gate = Gate()
+    queue = JobQueue(gate, lambda: None)
+    job = queue.enqueue(_job("a"))
+    wait_for(lambda: gate.started == ["a"])
+    assert queue.pause(job["id"])
+    wait_for(lambda: _states(queue) == {"a": "paused"})
+    assert queue.resume(job["id"])
+    wait_for(lambda: gate.started == ["a", "a"])
+    assert queue.cancel(job["id"])
+    wait_for(lambda: _states(queue) == {"a": "cancelled"})
+    assert queue.retry(job["id"])
+    wait_for(lambda: gate.started == ["a", "a", "a"])
+    gate.release["a"].set()
+    wait_for(lambda: _states(queue) == {"a": "done"})
+    queue.stop()
