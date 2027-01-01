@@ -13,7 +13,7 @@
     "zh": "下载、解压并注册 sd-webui-all-in-one 整合包。"
   },
   "engines": {
-    "hanafubuki": ">=0.5.3"
+    "hanafubuki": ">=0.5.4"
   },
   "frontend": {
     "entry": "dist/index.js",

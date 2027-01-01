@@ -37,6 +37,10 @@ class DownloaderApp(ExtensionApp):
         base = server.RequestHandlerClass
 
         class Handler(base):
+            # Keep the existing close-delimited SSE transport and discard
+            # unread bodies after rejected POSTs; SDK 0.5.4 defaults to HTTP/1.1.
+            protocol_version = "HTTP/1.0"
+
             def authorized(self):
                 auth = self.headers.get("Authorization", "")
                 if app.host.host_token and hmac.compare_digest(

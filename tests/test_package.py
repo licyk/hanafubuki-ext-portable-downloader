@@ -22,7 +22,7 @@ def test_v2_package(tmp_path):
         ).read_text(encoding="utf-8")
     )
     jsonschema.validate(manifest, schema)
-    assert manifest["engines"]["hanafubuki"] == ">=0.5.3"
+    assert manifest["engines"]["hanafubuki"] == ">=0.5.4"
     assert manifest["backend"]["sdWebuiAllInOne"] is True
     package = build(tmp_path)
     feed = json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))[0]

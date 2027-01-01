@@ -9,10 +9,11 @@ import subprocess
 import sys
 import threading
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import requests
+from hanafubuki_sdk import LoopbackThreadingHTTPServer
 from main import LoopbackProxyHandler
 from support import TOP_DIR, entry, make_tar_gz, portable_files, portable_list, wait_for
 
@@ -78,7 +79,7 @@ def test_backend_end_to_end(tmp_path, http_server):
             self.end_headers()
             self.wfile.write(raw)
 
-    bridge = ThreadingHTTPServer(("127.0.0.1", 0), Bridge)
+    bridge = LoopbackThreadingHTTPServer(("127.0.0.1", 0), Bridge)
     thread = threading.Thread(target=bridge.serve_forever, daemon=True)
     thread.start()
     with socket.socket() as sock:
@@ -228,8 +229,8 @@ def test_actual_sdk_bridge_and_local_catalogue_never_use_inherited_proxy(tmp_pat
 
         do_GET = do_POST
 
-    bridge = ThreadingHTTPServer(("127.0.0.1", 0), Bridge)
-    proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyTrap)
+    bridge = LoopbackThreadingHTTPServer(("127.0.0.1", 0), Bridge)
+    proxy = LoopbackThreadingHTTPServer(("127.0.0.1", 0), ProxyTrap)
     for server in (bridge, proxy):
         threading.Thread(target=server.serve_forever, daemon=True).start()
     with socket.socket() as sock:

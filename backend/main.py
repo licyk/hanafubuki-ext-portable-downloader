@@ -17,7 +17,7 @@ from portable_downloader.server import DownloaderApp  # noqa: E402
 
 
 class LoopbackProxyHandler(urllib.request.ProxyHandler):
-    """Use a direct transport for the SDK's literal loopback Host Bridge."""
+    """Use a direct transport for literal loopback urllib requests."""
 
     def proxy_open(self, req: urllib.request.Request, proxy: str, scheme: str) -> Any:
         try:
@@ -30,8 +30,8 @@ class LoopbackProxyHandler(urllib.request.ProxyHandler):
 
 
 if __name__ == "__main__":
-    # SDK HostClient uses the default urllib opener. In this supervised
-    # process never forward its loopback bearer (or local catalogue) via an
+    # SDK 0.5.4 handles Host Bridge proxy isolation itself. For the
+    # remaining urllib consumers, never forward a local catalogue via an
     # environment/system proxy. Public mirrors still use normal proxy
     # discovery; AIO's own download tool and environment are unchanged.
     urllib.request.install_opener(urllib.request.build_opener(LoopbackProxyHandler()))

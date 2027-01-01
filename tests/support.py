@@ -16,7 +16,7 @@ import time
 import zipfile
 from collections.abc import Generator
 from dataclasses import dataclass, field
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +58,8 @@ class HttpServer:
 @contextlib.contextmanager
 def serve_http() -> Generator[HttpServer]:
     """Runs a local HTTP server for the duration of the block."""
+    from hanafubuki_sdk import LoopbackThreadingHTTPServer
+
     server_state = HttpServer(base="")
 
     class Handler(BaseHTTPRequestHandler):
@@ -99,7 +101,7 @@ def serve_http() -> Generator[HttpServer]:
             except (BrokenPipeError, ConnectionResetError):
                 pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = LoopbackThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.daemon_threads = True
     server_state.base = f"http://127.0.0.1:{server.server_address[1]}"
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -253,7 +255,7 @@ class FakeHost:
         self.scan_root = None
         self.answers: dict[str, Any] = {
             "host.info": {
-                "version": "0.5.3",
+                "version": "0.5.4",
                 "protocolVersion": 2,
                 "locale": "en",
                 "platform": "linux",
