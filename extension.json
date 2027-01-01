@@ -5,7 +5,7 @@
     "en": "Portable package downloader",
     "zh": "整合包下载器"
   },
-  "version": "0.5.0",
+  "version": "0.5.1",
   "author": "licyk",
   "license": "GPL-3.0-only",
   "description": {

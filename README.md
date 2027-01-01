@@ -1,6 +1,6 @@
 # Portable package downloader for Hanafubuki v2
 
-Version **0.5.0** requires Hanafubuki **0.5.4 or newer**. It is an incompatible migration from the old stdio/frame extension. The settings keys and existing package/cache files stay unchanged.
+Version **0.5.1** requires Hanafubuki **0.5.4 or newer**. It is an incompatible migration from the old stdio/frame extension. The settings keys and existing package/cache files stay unchanged.
 
 - Native home page with separate catalogue, download options and queue history. Select ModelScope/Hugging Face, stable/nightly, view GPU hints and per-package versions, and see when the published catalogue was last refreshed.
 - Select the downloader, extraction and archive retention per job without changing global defaults. Serial queue with Task Center reporting; cancel at any step, pause/resume during downloads, retry failures. Partial archives resume via the underlying downloader; existing extracted files are not overwritten. Completed records show only retained archive and extracted paths; clear history without deleting files.
@@ -22,7 +22,7 @@ Install `requirements.txt`, pytest, jsonschema, ruff and the host-pinned SD WebU
 
 ## 中文说明
 
-0.5.0 版本迁移至 Hanafubuki Extension v2，需要宿主 0.5.4 或更新版本。旧版 stdio 和 iframe 不再使用；保留原设置键、下载与解压逻辑和已存在的文件。
+0.5.1 版本迁移至 Hanafubuki Extension v2，需要宿主 0.5.4 或更新版本。旧版 stdio 和 iframe 不再使用；保留原设置键、下载与解压逻辑和已存在的文件。
 
 首页提供整合包搜索、下载源、稳定/每日构建及显卡匹配提示。串行下载队列同时显示于任务中心，支持取消、下载阶段暂停与继续、失败重试。解压成功后仅扫描本次解压目录，确认已注册的实例方可跳转。宿主提供的 AIO 与托管 Python 负责下载、解压；尚未准备好的运行环境会阻止该功能，不会扫描全盘。设置页可自定义下载源、通道、工具、是否解压和删除压缩包，以及下载目录。
 

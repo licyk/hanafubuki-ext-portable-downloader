@@ -25,6 +25,7 @@ def test_v2_package(tmp_path):
     assert manifest["engines"]["hanafubuki"] == ">=0.5.4"
     assert manifest["backend"]["sdWebuiAllInOne"] is True
     package = build(tmp_path)
+    assert package.name == f"{manifest['id']}-{manifest['version']}.zip"
     feed = json.loads((tmp_path / "latest.json").read_text(encoding="utf-8"))[0]
     assert feed["version"] == manifest["version"]
     assert feed["sha256"] == hashlib.sha256(package.read_bytes()).hexdigest()
