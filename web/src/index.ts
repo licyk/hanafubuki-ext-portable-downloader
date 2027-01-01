@@ -1,8 +1,8 @@
 import { defineExtension, type Disposable } from "@hanafubuki/extension-sdk";
 import { defineComponent, h } from "vue";
-import App from "./App.vue";
+import App from "./app/App.vue";
 import Settings from "./Settings.vue";
-import "./style.css";
+import "./app/style.css";
 export default defineExtension({ activate(api) {
   const Page = defineComponent({ inheritAttrs:false, setup:()=>()=>h(App,{api}) });
   const Preferences = defineComponent({ inheritAttrs:false, setup:()=>()=>h(Settings,{api}) });

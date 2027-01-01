@@ -253,7 +253,7 @@ class FakeHost:
         self.scan_root = None
         self.answers: dict[str, Any] = {
             "host.info": {
-                "version": "0.4.16",
+                "version": "0.5.3",
                 "protocolVersion": 2,
                 "locale": "en",
                 "platform": "linux",

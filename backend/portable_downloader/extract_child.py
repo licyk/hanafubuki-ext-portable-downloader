@@ -44,16 +44,23 @@ class _Bar:
     def __init__(self, total: int | None, reports: _Reports) -> None:
         self.total = total
         self.n = 0
+        self.closed = False
         self._reports = reports
         reports.write({"done": 0, "total": total}, force=True)
 
     def __enter__(self) -> _Bar:
         return self
 
-    def __exit__(self, *exc: object) -> None:
+    def __exit__(self, exc_type: object, *exc: object) -> None:
+        # py7zr's callback thread can still be draining when extractall returns.
+        self.closed = True
+        if exc_type is None and self.total is not None:
+            self.n = self.total
         self._reports.write({"done": self.n, "total": self.total}, force=True)
 
     def update(self, n: int = 1) -> None:
+        if self.closed:
+            return
         self.n += int(n)
         self._reports.write({"done": self.n, "total": self.total})
 

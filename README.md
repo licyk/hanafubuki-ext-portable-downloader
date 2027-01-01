@@ -2,11 +2,17 @@
 
 Version **0.5.0** requires Hanafubuki **0.5.3 or newer**. It is an incompatible migration from the old stdio/frame extension. The settings keys and existing package/cache files stay unchanged.
 
-- Native home page with platform-filtered catalog, ModelScope/Hugging Face, stable/nightly, GPU hints and per-package versions.
-- Serial queue with Task Center reporting; cancel at any step, pause/resume during downloads, retry failures. Partial archives resume via the underlying downloader; existing extracted files are not overwritten.
+- Native home page with separate catalogue, download options and queue history. Select ModelScope/Hugging Face, stable/nightly, view GPU hints and per-package versions, and see when the published catalogue was last refreshed.
+- Select the downloader, extraction and archive retention per job without changing global defaults. Serial queue with Task Center reporting; cancel at any step, pause/resume during downloads, retry failures. Partial archives resume via the underlying downloader; existing extracted files are not overwritten. Completed records show only retained archive and extracted paths; clear history without deleting files.
 - AIO extraction and 7-Zip fallback remain unchanged. After extraction, only the newly extracted directory is passed as an explicit discovery root. The v2 Host Bridge starts an asynchronous scan; the downloader checks matching instance paths, with bounded waiting and a warning when no instance is confirmed. Open navigates to the registered instance.
 - Settings page keeps the existing source, channel, download tool, extraction, delete-archive and folder preferences. The Python backend receives settings from the host, runs with the host's supervised Python + AIO (`sdWebuiAllInOne: true`), and exposes a bearer-authenticated loopback HTTP RPC/SSE service; the frontend shares the native host Vue runtime.
 - On Windows, py7zr is installed when supported (<3.15); otherwise 7-Zip from PATH or a verified standalone 7za download handles .7z. Other extraction routes use AIO unchanged.
+
+## Home workflow
+
+1. Open **Portable packages** on Home. Search by package name and GPU, choose a source/channel, and select a build. On a narrow window, the card shifts focus to **Download options**.
+2. Review the filename and destination. Use the directory picker or edit the path; per-job edits remain when the host settings refresh. Expand **Extraction and downloader** to select a tool and archive retention.
+3. Add to queue, then leave the page if desired. Pause/resume or cancel active downloads; open History to retry the same job, inspect warnings, open registered instances or clear finished records without deleting files.
 
 ## Build and test
 

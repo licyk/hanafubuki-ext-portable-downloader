@@ -102,6 +102,7 @@ def test_activation_reads_the_host_and_the_state_is_small(
     assert state["gpu"] == {"detected": True, "vendors": ["nvidia"]}
     assert state["catalog"]["updateTime"] == "2026-11-11T01:54:13Z"
     assert state["catalog"]["fromCache"] is False
+    assert state["catalog"]["refreshedAt"] is not None
     assert host.called("settings.get")
     assert (tmp_path / "data" / "portable_list.json").is_file()
     assert len(json.dumps(state)) < 4096
@@ -161,6 +162,7 @@ def test_settings_events_change_what_the_page_sees(tmp_path: Path, http_server: 
 @pytest.mark.parametrize(
     ("args", "message"),
     [
+        ({"downloadTool": "external"}, "downloadTool"),
         ({"filename": "x"}, "`key` is required"),
         ({"key": "comfyui_cuda", "filename": "x", "folder": "relative/dir"}, "absolute"),
         (
@@ -304,6 +306,7 @@ def test_a_job_downloads_extracts_and_registers(
     assert done["packagePath"] == str(package)
     assert (package / "core" / "nodes.py").is_file()
     assert not (folder / filename).exists()
+    assert done["archivePath"] is None
     assert sorted(path.name for path in folder.iterdir()) == [TOP_DIR]
     assert host.called("instances.scan") == [{"roots": [str(package)]}]
     assert done["instances"] == [{"id": "inst-1", "name": "ComfyUI"}]
@@ -321,12 +324,24 @@ def test_without_auto_extract_the_archive_is_kept_and_nothing_registered(
     backend, host = _start(
         tmp_path,
         http_server,
-        **{"settings.get": {"values": {"autoExtract": False, "downloadTool": "requests"}}},
+        **{
+            "settings.get": {
+                "values": {"autoExtract": False, "deleteArchive": True, "downloadTool": "aria2"}
+            }
+        },
     )
 
     job = backend.dispatch(
-        "enqueue", {"key": "comfyui_cuda", "filename": filename, "folder": str(tmp_path / "out")}
+        "enqueue",
+        {
+            "key": "comfyui_cuda",
+            "filename": filename,
+            "folder": str(tmp_path / "out"),
+            "downloadTool": "requests",
+        },
     )
+    assert job["downloadTool"] == "requests" and not job["deleteArchive"]
+    assert backend.state()["settings"]["downloadTool"] == "aria2"
     done = wait_for(lambda: _finished(backend, job["id"]), timeout=60)
 
     assert done["state"] == "done"

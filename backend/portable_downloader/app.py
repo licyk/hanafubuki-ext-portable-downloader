@@ -7,6 +7,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Sequence
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +27,7 @@ from .catalog import (
 from .errors import INVALID_PARAMS, RpcError
 from .jobs import ACTIVE, Job, JobQueue
 from .pipeline import JobRunner, Registration
-from .settings import CHANNELS, SOURCES, Settings
+from .settings import CHANNELS, SOURCES, TOOLS, Settings
 from .sevenzip import SevenZip, platform_download
 from .throttle import Throttle
 
@@ -96,6 +97,7 @@ class Backend:
         self._catalog_status = "loading"
         self._catalog_error: str | None = None
         self._from_cache = False
+        self._refreshed_at: str | None = None
         self._revision = 0
         self._refreshing = False
         self._progress_open: set[str] = set()
@@ -156,6 +158,7 @@ class Backend:
                 "status": self._catalog_status,
                 "updateTime": self._catalog.update_time if self._catalog else None,
                 "fromCache": self._from_cache,
+                "refreshedAt": self._refreshed_at,
                 "error": self._catalog_error,
                 "revision": self._revision,
             }
@@ -217,6 +220,7 @@ class Backend:
             settings, catalog = self._settings, self._catalog
         source = _choice(args, "source", SOURCES, settings.source)
         channel = _choice(args, "channel", CHANNELS, settings.channel)
+        tool = _choice(args, "downloadTool", TOOLS, settings.download_tool)
         key, filename = _required_text(args, "key"), _required_text(args, "filename")
         folder = _folder(args.get("folder") or settings.default_folder or self._instances_dir)
         found = catalog.find(source, self._platform, key, channel, filename) if catalog else None
@@ -244,9 +248,9 @@ class Backend:
             build_date=entry.build_date,
             url=entry.url,
             folder=folder,
-            tool=settings.download_tool,
+            tool=tool,
             auto_extract=auto_extract,
-            delete_archive=_flag(args, "deleteArchive", settings.delete_archive),
+            delete_archive=auto_extract and _flag(args, "deleteArchive", settings.delete_archive),
         )
         return self._queue.enqueue(job)
 
@@ -284,6 +288,7 @@ class Backend:
             self._save_cache(document)
             with self._lock:
                 self._catalog, self._from_cache, self._catalog_error = catalog, False, None
+                self._refreshed_at = datetime.now(timezone.utc).isoformat()
                 self._revision += 1
         except (CatalogError, RuntimeError, OSError) as error:
             with self._lock:

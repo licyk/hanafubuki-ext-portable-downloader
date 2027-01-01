@@ -6,7 +6,7 @@ assert.ok(source.includes("__hanafubukiRuntime"));
 assert.ok(source.length < 150_000);
 const stub = vue.defineComponent({ setup: () => () => null });
 const g=globalThis as any;
-g.__hanafubukiRuntime={vue,ui:Object.fromEntries(["BaseInput","BaseTabs","EmptyState","FormField","InfoBar","PathInput","RefreshButton","BaseDropdown","StatusBadge","Tooltip","ProgressBar","SettingsGroup","SettingsRow"].map(name=>[name,stub]))};
+g.__hanafubukiRuntime={vue,ui:Object.fromEntries(["BaseInput","BaseTabs","EmptyState","FormField","InfoBar","PathInput","RefreshButton","BaseDropdown","StatusBadge","Tooltip","ProgressBar","SettingsGroup","SettingsRow","BaseCollapsible","DescriptionList","FormSection","SettingsSwitch","LoadingState","RadioMarker"].map(name=>[name,stub]))};
 g.document={documentElement:{lang:"zh"}};
 g.MutationObserver=class{observe(){} disconnect(){}};
 const mod=await import(new URL("../../dist/index.js",import.meta.url).href);
