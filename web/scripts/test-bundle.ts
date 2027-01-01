@@ -13,6 +13,6 @@ const mod=await import(new URL("../../dist/index.js",import.meta.url).href);
 const pages:any[]=[],slots:any[]=[],callbacks:any[]=[];
 const api={contribute:{page(p:unknown){pages.push(p);return{dispose(){}}},slot(s:unknown){slots.push(s);return{dispose(){}}}},onDispose(f:unknown){callbacks.push(f)}};
 await mod.default.activate(api);
-assert.equal(pages[0].id,"downloader");assert.equal(pages[0].home,true);assert.equal(pages[0].titleBar,false);assert.equal(slots[0].slot,"settings:sections");
+assert.equal(pages[0].id,"downloader");assert.equal(pages[0].home,true);assert.equal(pages[0].titleBar,false);assert.equal(pages[0].webuiTab,false);assert.equal(slots[0].slot,"settings:sections");
 for(const cb of callbacks)await cb();
 console.log("Native ESM loads with shared host Vue; home and settings contributions verified.");
